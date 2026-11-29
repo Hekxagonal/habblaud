@@ -25,6 +25,8 @@ import {
   type IrisTask,
   type IrisTaskStatus,
 } from '../../shared/iris';
+import { GITHUB_LIVE_MS } from '../model/office';
+import { IrisAskLog, type IrisAskSignal } from './asks';
 
 const EMOTIONS: readonly IrisEmotion[] = ['neutral', 'joy', 'surprise', 'worry', 'wave'];
 const MOODS: readonly IrisMood[] = ['idle', 'listening', 'thinking', 'speaking'];
@@ -212,6 +214,8 @@ export class IrisBridge {
   private emotionSeq = 0;
   private avatarVersion: string | undefined;
   private profileKey = '';
+  /** As perguntas dos agentes vistas ao vivo (a cena do escritório; asks.ts). */
+  private readonly asks = new IrisAskLog();
   private readonly now: () => number;
   private readonly deliver: IrisDeliver;
 
@@ -264,6 +268,7 @@ export class IrisBridge {
     this.lastSeenAt = 0;
     this.callback = undefined;
     this.mood = 'idle';
+    this.asks.clear();
     this.deps.onChange();
   }
 
@@ -364,20 +369,40 @@ export class IrisBridge {
     };
   }
 
-  /** Chamado pelo relógio do escritório: a Iris some do ar sem estado novo. */
+  /**
+   * Pergunta de um agente à Iris (iris_ask) ou a resposta dela, vista no transcript (server/iris/asks.ts). Só a que
+   * chega ao vivo, com a Iris no ar, entra (a carga inicial e as linhas antigas, não: o critério dos eventos do GitHub);
+   * a resposta só vale para uma pergunta que entrou.
+   */
+  agentAsk(agentId: string, sig: IrisAskSignal, at: number, live: boolean): void {
+    const now = this.now();
+    if (sig.type === 'irisAsk') {
+      if (!live || now - at >= GITHUB_LIVE_MS || !this.online(now)) return;
+      if (this.asks.ask(agentId, sig.toolUseId, sig.question, at)) this.deps.onChange();
+      return;
+    }
+    if (this.asks.reply(sig.toolUseId, sig.outcome, sig.reply, at)) this.deps.onChange();
+  }
+
+  /** Chamado pelo relógio do escritório: a Iris some do ar sem estado novo; as perguntas velhas saem. */
   tick(): void {
     const on = this.online();
     if (on !== this.wasOnline) {
       this.wasOnline = on;
-      if (!on) this.mood = 'idle';
+      if (!on) {
+        this.mood = 'idle';
+        this.asks.clear();
+      }
       this.deps.onChange();
     }
+    if (this.asks.prune(this.now())) this.deps.onChange();
   }
 
   /** O que vai no snapshot; ausente enquanto a Iris nunca ligou. */
   info(): IrisInfo | undefined {
     if (!this.seen) return undefined;
     const online = this.online();
+    const asks = this.asks.list();
     return {
       online,
       name: this.name,
@@ -395,6 +420,7 @@ export class IrisBridge {
       spawnedCount: this.spawned.length,
       emotionSeq: this.emotionSeq,
       ...(this.avatarVersion ? { avatarVersion: this.avatarVersion } : {}),
+      ...(online && asks.length ? { asks } : {}),
     };
   }
 

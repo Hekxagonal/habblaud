@@ -7,6 +7,8 @@ import type { Activity, AgentStats, TaskItem, TaskStatus } from '../../shared/ty
 import { describePrompt, describeShellJob, describeTool, maskSecrets, SPECIAL, truncate, type ActivityDescription } from '../../shared/activity';
 import type { GitHubEvent } from '../../shared/github';
 import { detectGitHubNotification, detectGitHubResult, githubCallOf, type GitHubCall } from './github';
+// Fork (Iris): as perguntas dos agentes à Iris (server/iris/asks.ts).
+import { irisAskSignal, irisReplySignal, type IrisAskSignal } from '../iris/asks';
 import type { ShellStart } from './shells';
 import { LineBuffer, warnOversizedLine } from './tail';
 
@@ -94,7 +96,9 @@ export type TranscriptSignal =
   /** Fim de turno ou interrupção: nenhum comando em primeiro plano segue rodando. */
   | { type: 'turnEnd' }
   /** Evento do GitHub (PR, merge, push, CI, release) no resultado de uma ferramenta; ver github.ts. */
-  | { type: 'github'; event: GitHubEvent; toolUseId: string };
+  | { type: 'github'; event: GitHubEvent; toolUseId: string }
+  /** Fork (Iris): pergunta de um agente à Iris (iris_ask) e o resultado dela; ver server/iris/asks.ts. */
+  | IrisAskSignal;
 
 /** Sinais que interessam ao rastreador de shells (inclusive no começo do arquivo, lido em segundo plano). */
 const SHELL_SIGNALS = new Set<TranscriptSignal['type']>(['shellStart', 'shellResult', 'notification', 'stopped', 'turnEnd']);
@@ -462,6 +466,8 @@ class LineParser {
     this.push(describeTool(name, input), { suffix, tool: name, toolUseId: id, msgId });
     const gh = githubCallOf(name, input);
     if (gh) remember(s.github, id, gh, 64);
+    const irisAsk = irisAskSignal(name, id, input); // Fork (Iris)
+    if (irisAsk) this.out.signals.push(irisAsk);
 
     switch (name) {
       case 'Agent':
@@ -674,6 +680,8 @@ class LineParser {
         if (event) this.out.signals.push({ type: 'github', event, toolUseId: id });
       }
     }
+    const irisReply = irisReplySignal(name, id, b.content, isError); // Fork (Iris)
+    if (irisReply) this.out.signals.push(irisReply);
   }
 
   private system(): void {

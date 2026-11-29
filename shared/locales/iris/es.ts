@@ -155,4 +155,20 @@ export const IRIS_ES: Readonly<Record<string, string>> = {
   "Ela decola e fica flutuando": "Despega y se queda flotando",
   "Pose do avatar": "Pose del avatar",
   "Este modelo não tem o clipe de voo": "Este modelo no tiene el clip de vuelo",
+
+  // shared/iris-activity.ts (as ferramentas do MCP da Iris no feed)
+  "Perguntando à Iris: {0}": "Preguntando a Iris: {0}",
+  "Perguntando à Iris": "Preguntando a Iris",
+  "Avisando a Iris": "Avisando a Iris",
+  "Lendo recados da Iris": "Leyendo los recados de Iris",
+  "Consultando a Iris": "Consultando a Iris",
+
+  // client/src/iris/ask-scene.ts (a cena da pergunta de um agente)
+  "Não posso responder isso agora.": "Ahora no puedo responder eso.",
+  "Não consegui responder agora.": "No pude responder ahora.",
+  "Uma pergunta rápida…": "Una pregunta rápida…",
+
+  // client/src/iris/profile.ts (onde ela está, na cena da pergunta)
+  "🙋 Esperando {0}, que vem perguntar algo": "🙋 Esperando a {0}, que viene a preguntar algo",
+  "💬 Conversando com {0}": "💬 Conversando con {0}",
 };

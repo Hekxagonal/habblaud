@@ -341,6 +341,7 @@ export class Sim {
     // comemoração/lamento do fim de um shell em andamento: termina (curta, volta à mesa) e o
     // planejador segue o modo novo; ir embora não espera
     if (this.now < ch.reactUntil && mode !== 'leave' && mode !== 'deliver') return;
+    if (this.iris.keepsPlan(ch, mode)) return; // Fork (Iris): indo até a Iris ou conversando com ela (iris/ask-scene.ts)
     ch.reactUntil = 0;
     this.interrupt(ch);
   }

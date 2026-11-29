@@ -60,6 +60,7 @@ import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
 import { IrisBridge } from './iris/bridge';
 import { createIrisRoutes } from './iris/http';
+import { setIrisActivities } from '../shared/iris-activity';
 
 const config = loadConfig();
 const startedAt = Date.now();
@@ -117,6 +118,7 @@ const accounts = new AccountsService({
 });
 // Fork: a ponte com a Iris (server/iris/; docs/iris.md). HABBLAUD_IRIS=0 desliga.
 const irisBridge = isTruthy(process.env.HABBLAUD_IRIS ?? '1') ? new IrisBridge({ onChange: () => late.office?.markDirty() }) : undefined;
+if (!irisBridge) setIrisActivities(false); // as chamadas ao MCP da Iris voltam a ser o "🔌 iris: ..." do original
 const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path),
@@ -138,7 +140,13 @@ const office = new Office({
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
 // ela mesma (accounts.setProviderAccounts). `codex` também recebe os eventos dos hooks do Codex (CodexLive).
-const claude = new ClaudeWatcher({ accounts, office, inDocker: config.inDocker });
+const claude = new ClaudeWatcher({
+  accounts,
+  office,
+  inDocker: config.inDocker,
+  // Fork (Iris): as perguntas dos agentes à Iris, só as ao vivo e fora do boot (server/iris/asks.ts)
+  irisAsk: irisBridge ? (id, sig, at, live) => irisBridge.agentAsk(id, sig, at, live && !office.isBooting()) : undefined,
+});
 const agents = new SourceSet([claude]);
 const codexDirs = config.codex ? discoverCodexDirs(process.env, config.home) : [];
 const codex = codexDirs.length ? new CodexSource({ accounts, office, dirs: codexDirs, env: process.env, home: config.home }) : undefined;

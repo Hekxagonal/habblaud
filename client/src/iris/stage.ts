@@ -11,10 +11,14 @@
 // Prioridades: uma fala nova da Iris (from='iris') ou o humor 'thinking'/'speaking' interrompem o passeio e a roda; ela
 // fala onde estiver (o balão vai junto) e depois volta ao balcão. Fora do ar, some (soltando o que tinha reservado). O
 // `Sim` da Visita nunca a recebe.
+//
+// A cena da pergunta de um agente (iris/ask-scene.ts) também a segura: ela para onde está, espera o agente chegar e
+// conversa; a fala de verdade continua na frente (a cena espera e mostra a resposta depois).
 import type { IrisInfo, IrisLine } from '../../../shared/iris';
 import type { AgentInfo } from '../../../shared/types';
 import { tr } from '../../../shared/i18n';
 import type { Appearance, ArtModule, Pose } from '../art/api';
+import type { Mode } from '../world/sim/behavior';
 import type { WorldOptions } from '../world/api';
 import { coreAreas } from '../world/layout/building';
 import { RECEPTION_ID } from '../world/layout/core';
@@ -26,6 +30,7 @@ import type { AppearanceParts } from '../../../shared/appearance';
 import { IRIS_LINES, irisVoice, pickLine, type IrisSolo } from './lines';
 import { bubbleText, IRIS_ID, IRIS_LANYARD, IrisLineTracker, SAY_QUEUE_MAX, sayDurationMs } from './model';
 import { irisSeed, planIrisOuting, type RoutineHost } from './routine';
+import { IrisAskScenes, type SceneHost } from './ask-scene';
 
 /** Balão de quem está pensando (mood 'thinking', sem fala em curso). */
 export const THINKING_TEXT = '…';
@@ -41,8 +46,8 @@ const CHIRP_CHANCE = 0.5;
 /** Rodas recentes guardadas para o painel (as mais novas primeiro). */
 export const ROUNDS_KEPT = 8;
 
-/** O que o palco usa do `Sim` (além do que o planejador usa). */
-export interface StageHost extends RoutineHost {
+/** O que o palco usa do `Sim` (além do que o planejador e a cena da pergunta usam). */
+export interface StageHost extends RoutineHost, SceneHost {
   readonly layoutVersion: number;
   runQueue(ch: Character, dt: number, now: number): boolean;
   interrupt(ch: Character): void;
@@ -67,6 +72,8 @@ export interface IrisRound {
 export type IrisWhere =
   | { kind: 'speaking' }
   | { kind: 'thinking' }
+  /** Na cena da pergunta: esperando o agente chegar ou conversando com ele. */
+  | { kind: 'agent'; name: string; going: boolean }
   | { kind: 'round'; round: GatherKind; program: Program | null; with: string[]; going: boolean }
   | { kind: 'solo'; what: IrisSolo }
   | { kind: 'desk' }
@@ -145,18 +152,25 @@ export class IrisStage {
   /** A roda em que ela está (para guardar as rodas recentes). */
   private round: Gathering | null = null;
   private rounds: IrisRound[] = [];
+  /** As perguntas dos agentes: um de cada vez vem até ela (iris/ask-scene.ts). */
+  readonly asks: IrisAskScenes;
+  /** Parou no meio de um passo para a cena: o passo que termina de chegar ao tile. */
+  private settle: Step | null = null;
 
   constructor(
     private readonly art: Pick<ArtModule, 'appearanceFromSeed'>,
     private readonly host: StageHost,
     private readonly options: () => Pick<WorldOptions, 'liveliness'>,
-  ) {}
+  ) {
+    this.asks = new IrisAskScenes(host);
+  }
 
   /** Novo snapshot (undefined = sem Iris, ou o `Sim` da Visita). */
   sync(iris: IrisInfo | undefined, now: number): void {
     this.info = iris;
     // as falas sempre passam pelo marcador: as que chegam com ela fora do ar não aparecem depois
     const fresh = this.tracker.take(iris?.lines);
+    this.asks.sync(iris, now);
     if (!iris?.online) {
       // sai da roda e solta os lugares que tinha reservado antes de sumir
       if (this.ch) this.host.clearPlan(this.ch);
@@ -165,6 +179,7 @@ export class IrisStage {
       this.current = null;
       this.solo = null;
       this.round = null;
+      this.settle = null;
       return;
     }
     if (!this.ch) this.ch = this.spawn(iris, now);
@@ -203,14 +218,14 @@ export class IrisStage {
   /** No balcão, parada e livre (a Social a aceita como companhia só assim; Social.canJoin). */
   available(c: Character, now: number): boolean {
     const ch = this.ch;
-    return !!ch && c === ch && !this.busy() && now >= this.quietUntil && this.atDesk(ch) && !ch.step && !ch.queue.length && !ch.gathering;
+    return !!ch && c === ch && !this.busy() && !this.asks.active && now >= this.quietUntil && this.atDesk(ch) && !ch.step && !ch.queue.length && !ch.gathering;
   }
 
   /** A fala dela numa roda (null = está falando de verdade: o balão não é coberto). */
   voice(c: Character, text: string): string | null {
     const ch = this.ch;
     if (!ch || c !== ch) return text;
-    if (this.busy()) return null;
+    if (this.busy() || this.asks.active) return null;
     return irisVoice(text, ch.rng);
   }
 
@@ -223,7 +238,7 @@ export class IrisStage {
   /** A fala curta de um passeio (às vezes), sem cobrir uma fala de verdade. */
   private chirp(what: IrisSolo | 'back'): void {
     const ch = this.ch;
-    if (!ch || this.busy() || (ch.sayText && this.now < ch.sayUntil) || ch.rng() >= CHIRP_CHANCE) return;
+    if (!ch || this.busy() || this.asks.active || (ch.sayText && this.now < ch.sayUntil) || ch.rng() >= CHIRP_CHANCE) return;
     ch.sayText = pickLine(IRIS_LINES[what], ch.rng);
     ch.sayAt = this.now;
     ch.sayUntil = this.now + CHIRP_MS;
@@ -274,15 +289,26 @@ export class IrisStage {
       ch.sayUntil = now + sayDurationMs(line.text);
     }
 
-    if (this.busy()) {
+    this.asks.next(now);
+    const held = this.asks.active;
+    if (this.busy() || held) {
       this.quietUntil = now + RESUME_MS;
       // larga o passeio ou a roda; um passo que não pode parar no meio (sentar, levantar) termina antes
-      if (ch.gathering || ch.queue.length || (ch.step && this.host.interruptible(ch.step))) {
+      if (ch.gathering || ch.queue.length || (ch.step && ch.step !== this.settle && this.host.interruptible(ch.step))) {
         this.host.interrupt(ch);
         this.solo = null;
+        this.settle = null;
+        // o ícone do passeio largado (café, música...) não fica na cabeça dela durante a cena
+        if (held) ch.setIcon(null, 0, now);
       }
-      if (ch.step) this.host.runQueue(ch, dt, now);
+      if (held) this.holdForScene(ch, dt, now);
+      else if (ch.step) this.host.runQueue(ch, dt, now);
       else this.speakPose(now);
+      if (held) {
+        // a cena (pergunta, "…" e resposta) depois da fala de verdade, que tem a vez no balão
+        this.asks.update(now, ch, { free: !this.current, atDesk: this.atDesk(ch) });
+        if (this.current || this.asks.active) return;
+      }
       if (!this.current && this.info?.mood === 'thinking') {
         // renovado a cada frame enquanto pensa; some num instante quando o humor muda
         if (ch.sayText !== THINKING_TEXT || now >= ch.sayUntil) ch.sayAt = now;
@@ -293,6 +319,7 @@ export class IrisStage {
     }
 
     if (this.host.runQueue(ch, dt, now)) return;
+    this.settle = null;
     // fila vazia: no balcão, espera o próximo passeio; fora dele, volta
     if (!this.atDesk(ch)) {
       this.planReturn(ch);
@@ -305,6 +332,32 @@ export class IrisStage {
       this.nextOutingAt = now + idleSitMs(ch.rng, this.options().liveliness);
       planIrisOuting(this.host, ch, now, ch.rng, (what) => this.chirp(what), (what) => (this.solo = what));
     }
+  }
+
+  /**
+   * Esperando o agente da cena onde está: sentada ou usando algo, levanta; parada no meio de um passo, termina de
+   * chegar ao tile. Com uma fala de verdade, a pose de falar.
+   */
+  private holdForScene(ch: Character, dt: number, now: number): void {
+    if (!ch.step && !ch.queue.length) {
+      const foot = IrisAskScenes.tileFoot(ch.tx, ch.ty);
+      if (ch.atSpot) ch.queue.push({ t: 'exit' });
+      else if (Math.abs(ch.x - foot.x) > 0.5 || Math.abs(ch.y - foot.y) > 0.5) {
+        this.settle = { t: 'go', tx: ch.tx, ty: ch.ty, fx: foot.x, fy: foot.y };
+        ch.queue.push(this.settle);
+      }
+    }
+    if (ch.step || ch.queue.length) {
+      this.host.runQueue(ch, dt, now);
+      return;
+    }
+    if (this.current) this.speakPose(now);
+    else if (this.asks.scene?.phase !== 'talking') ch.setPose('stand');
+  }
+
+  /** O `Sim` ia replanejar um agente porque o modo mudou: a cena da pergunta segura o plano dele? (Sim.refreshMode) */
+  keepsPlan(ch: Character, mode: Mode): boolean {
+    return this.asks.keepsPlan(ch, mode);
   }
 
   /** Guarda a roda em que ela entrou (e quem mais está nela) entre as recentes. */
@@ -340,7 +393,9 @@ export class IrisStage {
     const mood = this.info?.mood;
     const g = ch.gathering;
     let where: IrisWhere;
-    if (this.current || mood === 'speaking') where = { kind: 'speaking' };
+    const asker = this.asks.agent();
+    if (this.current || (mood === 'speaking' && !asker)) where = { kind: 'speaking' };
+    else if (asker) where = { kind: 'agent', name: asker.info.name, going: this.asks.scene?.phase !== 'talking' };
     else if (mood === 'thinking') where = { kind: 'thinking' };
     else if (g && g.phase !== 'ended') {
       const others = active(g)
@@ -378,6 +433,8 @@ export class IrisStage {
   fastForward(now: number): void {
     const ch = this.ch;
     const tile = deskTile();
+    this.asks.cancel();
+    this.settle = null;
     if (!ch || !tile) return;
     this.host.clearPlan(ch);
     ch.atSpot = null;

@@ -203,6 +203,8 @@ export function whereText(w: IrisWhere): string {
       return tr('💬 Falando');
     case 'thinking':
       return tr('💭 Pensando');
+    case 'agent':
+      return w.going ? tr('🙋 Esperando {0}, que vem perguntar algo', [w.name]) : tr('💬 Conversando com {0}', [w.name]);
     case 'round':
       return `${roundLabel(w.round, w.program)}${withNames(w.with)}${w.going ? tr(' (a caminho)') : ''}`;
     case 'solo':

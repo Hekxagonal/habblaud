@@ -11,6 +11,13 @@ O que aparece no escritório:
 - **Card na sala:** a placa da sala mostra os cards abertos daquela pasta.
 - **A Iris na recepção:** a Iris fica atrás do balcão da recepção. O que ela diz (avisos de tarefa, lembretes, respostas)
   aparece como balão. A etiqueta do nome dela tem o ícone do app (a íris roxa) no lugar do selo da conta.
+- **Pergunta à Iris:** quando um agente (principal ou subagente) chama `iris_ask`, ele se levanta e vai até ela, onde ela
+  estiver (balcão, copa, lounge, banheiros, hall); ela para e espera, ele mostra a pergunta, ela mostra "…" e depois a
+  resposta (ou o motivo da recusa, com 🙅), e ele volta para a mesa. Uma cena de cada vez (os outros vão em seguida),
+  até 45 s; cancela se ele passa a precisar de você, sai do escritório ou se a Iris sai do ar. Só as chamadas vistas ao
+  vivo (`IrisInfo.asks`, preenchido pelo servidor a partir dos transcripts: `server/iris/asks.ts`); nada disso vai ao
+  World. As ferramentas do MCP da Iris ganham textos próprios no feed ("💬 Perguntando à Iris: …",
+  `shared/iris-activity.ts`). Código da cena em `client/src/iris/ask-scene.ts`.
 - **O perfil da Iris:** clicar nela (no escritório, na primeira entrada da barra lateral ou no botão da barra do topo)
   abre o perfil dela na gaveta da direita, como a de um agente: o que ela está fazendo agora, as tarefas abertas, a
   conversa de cada sessão (Trabalho ou Casual, com a caixa para escrever para ela e o botão "Abrir chat", que abre a

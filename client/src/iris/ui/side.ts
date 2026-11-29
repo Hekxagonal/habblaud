@@ -8,7 +8,8 @@ import type { UiContext } from '../../ui/context';
 import { h, setAttr, setHidden, setText, setTitle, setVariant } from '../../ui/dom';
 import { normalizeSearch } from '../../ui/format';
 import { createActivityLine, createStatusDot, updateStatusDot } from '../../ui/widgets';
-import { isIrisPanelOpen, openIrisPanel } from '../bus';
+import { irisSocialState, isIrisPanelOpen, openIrisPanel } from '../bus';
+import { whereText } from '../profile';
 import { irisIconSvg } from '../icon';
 import { irisSeed } from '../routine';
 import { IRIS_PARTS } from '../stage';
@@ -70,7 +71,12 @@ export class IrisSideEntry {
     if (!iris?.online) return;
     setText(this.name, name);
     const [icon, text] = this.activity.children as unknown as HTMLElement[];
-    const act = iris.activity;
+    // Ocupada (pensando, usando uma ferramenta...): o que ela faz. À toa: onde ela está no escritório agora (a
+    // simulação sabe: no balcão, na copa, conversando com um agente...).
+    const busy = iris.activity?.text?.trim() && iris.activity.icon !== '💤' ? iris.activity : undefined;
+    const place = busy ? null : irisSocialState()?.where;
+    const [placeIcon, ...placeWords] = place ? whereText(place).split(' ') : [];
+    const act = busy ?? (place ? { icon: placeIcon, text: placeWords.join(' '), by: undefined } : iris.activity);
     const doing = act?.text?.trim() ? act.text : moodLabel(iris) === tr('no ar') ? tr('No balcão da recepção') : moodLabel(iris);
     setText(icon, act?.icon || '💁');
     setText(text, doing);

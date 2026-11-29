@@ -44,6 +44,8 @@ import {
   type TranscriptState,
 } from './transcript';
 import { tr } from '../../shared/i18n';
+// Fork (Iris): as perguntas dos agentes à Iris (server/iris/asks.ts).
+import type { IrisAskSignal } from '../iris/asks';
 
 export interface WatcherOptions {
   accounts: AccountsService;
@@ -56,6 +58,8 @@ export interface WatcherOptions {
   isAlive?: (pid: number) => boolean;
   /** Desliga o fs.watch (testes). */
   watch?: boolean;
+  /** Fork (Iris): perguntas dos agentes à Iris e as respostas (server/iris/asks.ts); `live` como o do GitHub. */
+  irisAsk?: (agentId: string, sig: IrisAskSignal, at: number, live: boolean) => void;
 }
 
 /** cwd -> nome da pasta em projects/ (todo caractere não alfanumérico vira "-"). */
@@ -607,6 +611,10 @@ export class ClaudeWatcher implements AgentSource {
       case 'github':
         // Só o que chega ao vivo anima a sala; a carga inicial (boot, sessão retomada) vai para o histórico.
         this.opts.office.githubEvent(owner, sig.event, { key: sig.toolUseId, at, live });
+        return;
+      case 'irisAsk': // Fork (Iris)
+      case 'irisReply':
+        this.opts.irisAsk?.(owner, sig, at, live);
         return;
       default:
         return;

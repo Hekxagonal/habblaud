@@ -226,7 +226,38 @@ export interface IrisInfo {
   emotionSeq: number;
   /** Versão do modelo 3D (ausente: ela não informou um modelo). */
   avatarVersion?: string;
+  /**
+   * Perguntas dos agentes à Iris (mcp__iris__iris_ask) vistas AO VIVO nos transcripts, da mais antiga para a mais nova:
+   * a cena do escritório em que o agente vai até ela (client/src/iris/ask-scene.ts). Ausente sem nenhuma recente.
+   */
+  asks?: IrisAsk[];
 }
+
+/** O desfecho de uma pergunta de agente: ela respondeu, recusou (o `reply` é o motivo) ou a chamada falhou. */
+export type IrisAskOutcome = 'answered' | 'refused' | 'failed';
+
+/** Uma pergunta de um agente à Iris (server/iris/asks.ts). Textos já mascarados e cortados. */
+export interface IrisAsk {
+  /** tool_use id da chamada (único). */
+  id: string;
+  /** AgentInfo.id de quem perguntou (principal ou subagente). */
+  agentId: string;
+  question: string;
+  /** Epoch ms da chamada. */
+  at: number;
+  /** Ausente enquanto a resposta não chega. */
+  outcome?: IrisAskOutcome;
+  /** O `reply` da Iris (a resposta ou o motivo da recusa). */
+  reply?: string;
+  repliedAt?: number;
+}
+
+/** Uma pergunta fica no snapshot por este tempo (a cena inteira cabe nele). */
+export const IRIS_ASK_TTL_MS = 90_000;
+/** Perguntas guardadas de uma vez. */
+export const IRIS_MAX_ASKS = 8;
+/** Tamanho máximo da pergunta e da resposta guardadas (o balão corta bem antes). */
+export const IRIS_ASK_TEXT_MAX = 400;
 
 /** Tarefa ainda aberta (o selo some quando ela termina e o usuário já viu). */
 export const irisTaskOpen = (t: IrisTask): boolean => t.status === 'working' || t.status === 'waiting';

@@ -2,6 +2,8 @@
 // Código puro, usado pelo servidor (transcripts reais) e pelo simulador de demonstração.
 import type { ActivityKind, AskQuestion } from './types';
 import { tr } from './i18n';
+// Fork (Iris): as ferramentas do servidor MCP da Iris (shared/iris-activity.ts).
+import { describeIrisMcp } from './iris-activity';
 
 export interface ActivityDescription {
   kind: ActivityKind;
@@ -638,6 +640,8 @@ function describeMcp(name: string, input: Record<string, unknown>): ActivityDesc
   const [, server = '', ...rest] = name.split('__');
   const tool = rest.join('__');
   const srv = server.replace(/^claude_ai_/, '');
+  const iris = describeIrisMcp(srv, tool, input); // Fork (Iris)
+  if (iris) return iris;
   if (/playwright|chrome|browser|puppeteer/i.test(srv)) {
     const url = str(input.url);
     if (/navigate/.test(tool)) return make('browser', '🧭', url ? tr('Abrindo {0}', [domainOf(url)]) : tr('Navegando no navegador'), url);
