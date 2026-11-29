@@ -58,6 +58,8 @@ import { OwnerSocial } from './world/social';
 import { BuildingTokens } from './world/tokens';
 import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
+import { IrisBridge } from './iris/bridge';
+import { createIrisRoutes } from './iris/http';
 
 const config = loadConfig();
 const startedAt = Date.now();
@@ -113,6 +115,8 @@ const accounts = new AccountsService({
   usageDir: config.usageDir,
   onChange: () => late.office?.markDirty(),
 });
+// Fork: a ponte com a Iris (server/iris/; docs/iris.md). HABBLAUD_IRIS=0 desliga.
+const irisBridge = isTruthy(process.env.HABBLAUD_IRIS ?? '1') ? new IrisBridge({ onChange: () => late.office?.markDirty() }) : undefined;
 const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path),
@@ -129,6 +133,7 @@ const office = new Office({
   ptys: () => (late.ptys ? { status: late.ptys.status(), list: late.ptys.list() } : { status: { enabled: false, reason: late.ptyOff ?? tr('desligado') }, list: [] }),
   updates: () => updates.status(),
   world: () => world?.meta() ?? { enabled: false, configured: false, state: 'off' },
+  iris: irisBridge ? () => irisBridge.info() : undefined,
 });
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
@@ -333,6 +338,7 @@ worldUplink?.start();
 const ticker = setInterval(() => {
   try {
     office.tick();
+    irisBridge?.tick();
   } catch (err) {
     log.warnOnce(`tick:${errMsg(err)}`, tr('Falha no relógio do escritório: {0}', [errMsg(err)]));
   }
@@ -376,6 +382,7 @@ const api = createApiHandler({
   updates,
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
+  iris: irisBridge ? createIrisRoutes(irisBridge) : undefined,
 });
 
 const server = http.createServer();

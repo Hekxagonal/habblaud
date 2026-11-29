@@ -1,6 +1,7 @@
 // Modelo do escritório: agentes (reais e de demonstração), salas, feed e avisos.
 // Os observadores de fontes (sources/watcher.ts) chamam os métodos de mutação; o hub SSE
 // chama commit() (com throttle) para obter o snapshot novo, o feed e os avisos pendentes.
+import type { IrisInfo } from '../../shared/iris';
 import type {
   AccountInfo,
   Activity,
@@ -80,6 +81,8 @@ export interface OfficeDeps {
   ptys?: () => { status: PtyStatus; list: PtyInfo[] };
   /** Habblaud World (WorldService.meta; ver OfficeSnapshot.meta.world). */
   world?: () => WorldMeta;
+  /** Fork: a Iris no snapshot (server/iris/bridge.ts). */
+  iris?: () => IrisInfo | undefined;
   now?: () => number;
 }
 
@@ -986,6 +989,7 @@ export class Office {
     const sessions = new Map<string, number>();
     for (const a of real) if (a.kind === 'main' && a.status !== 'offline') sessions.set(a.account, (sessions.get(a.account) ?? 0) + 1);
     const ptys = this.deps.ptys?.();
+    const iris = this.deps.iris?.();
     return {
       rev: this.rev,
       serverTime: now,
@@ -993,6 +997,7 @@ export class Office {
       agents: [...real, ...demoAgents].map(trim),
       accounts: [...this.deps.accounts(sessions), ...(this.demoSnap?.accounts ?? [])],
       ...(ptys ? { ptys: ptys.list } : {}),
+      ...(iris ? { iris } : {}),
       meta: {
         demo: this.isDemo(),
         sources: this.deps.sources(),

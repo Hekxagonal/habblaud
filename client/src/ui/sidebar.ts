@@ -12,6 +12,9 @@ import { officeIsEmpty } from './overlays';
 import { createAgentRow, updateAgentRow } from './rows';
 import { createAccountChip, createProgress, updateAccountChip, updateProgress } from './widgets';
 import { tr } from '../../../shared/i18n';
+// Fork (Iris): selo do card na linha do agente (client/src/iris/ui/badge.ts).
+import { irisTaskFor } from '../../../shared/iris';
+import { syncIrisChip } from '../iris/ui/badge';
 
 interface RoomRefs {
   head: HTMLButtonElement;
@@ -414,6 +417,8 @@ export class Sidebar implements UiComponent {
   private updateRow(row: HTMLElement, a: AgentInfo): void {
     const sel = this.ctx.selection();
     updateAgentRow(row, a, this.ctx.account(a.account), sel?.type === 'agent' && sel.id === a.id, this.ctx.now(), this.ctx.store.snapshot?.agents);
+    const top = row.querySelector('.ui-agent__top');
+    syncIrisChip(top, irisTaskFor(this.ctx.store.snapshot?.iris, a), top?.querySelector('.ui-agent__since')); // Fork (Iris)
   }
 
   private pick(id: string): void {

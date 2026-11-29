@@ -47,6 +47,8 @@ import { SceneSwitch, type CitySceneHost } from './world/scene-switch';
 import { worldSource } from '../net/world';
 import { FreeArea } from './viewport';
 import { tr } from '../../../shared/i18n';
+// Fork (Iris): o painel da Iris e o botão dela na barra do topo (client/src/iris/ui/panel.ts).
+import { IrisPanel } from '../iris/ui/panel';
 
 /** Relógio dos tempos relativos ("há 5 s"). */
 const CLOCK_MS = 5_000;
@@ -275,6 +277,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   help = new HelpDialog();
   const day = new DayLauncher(ctx, (el) => root.append(el));
   topbar.addPanelButton(day.button);
+  const iris = new IrisPanel(ctx); // Fork (Iris)
+  topbar.addPanelButton(iris.button);
   // Botão direito numa sala (lista lateral ou escritório): renomear.
   const renamer = new RoomRenamer(ctx);
   ctx.renameRoom = (id, at) => renamer.open(id, at);
@@ -299,6 +303,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
 
   const components: UiComponent[] = [topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, updateToaster, worldDialog, popups, worldChip];
   if (scene) components.push(scene);
+  root.append(iris.el);
+  components.push(iris);
   root.append(worldSocial.el);
   components.push(worldSocial);
 

@@ -4,6 +4,7 @@
 // Regra de evolução: mudanças aqui devem ser ADITIVAS (campos opcionais novos).
 // Renomear/remover campos quebra servidor, mundo e UI ao mesmo tempo.
 
+import type { IrisInfo } from './iris';
 import type { AppearanceParts } from './appearance';
 import type { WorldMeta } from './world/api';
 
@@ -338,6 +339,8 @@ export interface OfficeSnapshot {
   ptys?: PtyInfo[];
   /** Contas do Claude detectadas (com uso de 5h/semanal quando disponível). */
   accounts: AccountInfo[];
+  /** Fork: a Iris (shared/iris.ts). Ausente enquanto ela nunca ligou ou com HABBLAUD_IRIS=0. Nunca vai ao World. */
+  iris?: IrisInfo;
   meta: {
     demo: boolean;
     sources: SourceInfo[];

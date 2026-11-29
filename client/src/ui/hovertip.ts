@@ -16,6 +16,9 @@ import {
   updateStatusDot,
 } from './widgets';
 import { tr } from '../../../shared/i18n';
+// Fork (Iris): selo do card no topo da dica (client/src/iris/ui/badge.ts).
+import { irisTaskFor } from '../../../shared/iris';
+import { createIrisChip, updateIrisChip } from '../iris/ui/badge';
 
 export class HoverTip implements UiComponent {
   readonly el: HTMLElement;
@@ -30,6 +33,7 @@ export class HoverTip implements UiComponent {
   private mood: HTMLElement;
   private task: HTMLElement;
   private since: HTMLElement;
+  private irisChip = createIrisChip(); // Fork (Iris)
 
   constructor(private ctx: UiContext) {
     this.name = h('strong', { class: 'ui-tip__name' });
@@ -44,7 +48,7 @@ export class HoverTip implements UiComponent {
     this.el = h(
       'div',
       { class: 'ui-tip', attrs: { 'aria-hidden': 'true' } },
-      h('div', { class: 'ui-tip__top' }, this.name, this.chip, this.prov),
+      h('div', { class: 'ui-tip__top' }, this.name, this.chip, this.prov, this.irisChip),
       this.task,
       h('div', { class: 'ui-tip__line' }, this.dot, this.status, this.since),
       this.activity,
@@ -92,6 +96,7 @@ export class HoverTip implements UiComponent {
     setText(this.name, a.name);
     updateAccountChip(this.chip, this.ctx.account(a.account), a.account, a.provider);
     updateProviderTag(this.prov, providerOf(a));
+    updateIrisChip(this.irisChip, irisTaskFor(this.ctx.store.snapshot?.iris, a)); // Fork (Iris)
     // Esperando um shell: o que ele espera (com o tempo correndo) e o que anda fazendo enquanto isso.
     const now = this.ctx.now();
     const wait = shellWaitIn(a, this.ctx.store.snapshot?.agents ?? [], now);

@@ -37,6 +37,8 @@ import { SpotRegistry } from './spots';
 import type { Step } from './steps';
 import { EXIT_RADIUS, NO_INTENT, stepFree, tileAt, VISITOR_LANYARD, type VisitorIntent } from './visitor';
 import { tr } from '../../../../shared/i18n';
+// Fork (Iris): a personagem do balcão da recepção (client/src/iris/stage.ts).
+import { IrisStage } from '../../iris/stage';
 
 /**
  * Efeito visual pontual pedido pela simulação ao render (drenado a cada frame): confete (shell
@@ -141,6 +143,8 @@ export class Sim {
   visitorIntent: VisitorIntent = { ...NO_INTENT };
   /** Visita: as luzes do prédio (aplicadas a cada snapshot e a cada segundo). */
   visitLight: VisitLight = 'live';
+  /** Fork (Iris): a Iris atrás do balcão (fora de `chars`, como o visitante; nunca na Visita). */
+  readonly iris: IrisStage;
 
   /** `storage` das carteiras: null = só em memória (o timelapse não mexe nas moedinhas de verdade). */
   constructor(
@@ -150,6 +154,7 @@ export class Sim {
     mode: SimMode = {},
   ) {
     this.visit = !!mode.visit;
+    this.iris = new IrisStage(art);
     this.social = new Social(this, storage);
     this.building = assembleBuilding(columnsFor([]), [], 0);
     this.finder = new PathFinder(this.building.grid);
@@ -241,6 +246,8 @@ export class Sim {
       for (const ch of order) this.placeInitial(ch, now, seated);
     }
     this.refreshRoomInfo();
+    // Fork (Iris): a Iris do snapshot (a Visita mostra o prédio de outra pessoa: sem Iris)
+    this.iris.sync(this.visit ? undefined : input.iris, now);
     // visita: na entrada, as luzes já como o prédio está (apagado entra escuro, sem a luz se apagando)
     if (this.visit) this.applyVisitLight(now, first);
   }
@@ -583,6 +590,7 @@ export class Sim {
       this.runCharacter(ch, dt, now);
     }
     if (this.visitor) this.runVisitor(this.visitor, dt, now);
+    this.iris.update(dt, now); // Fork (Iris)
     for (const [id, ch] of this.chars) {
       if (ch.gone) {
         this.spots.releaseAll(id);
@@ -1725,11 +1733,12 @@ export class Sim {
   *people(): IterableIterator<Character> {
     yield* this.chars.values();
     if (this.visitor && !this.visitor.gone) yield this.visitor;
+    if (this.iris.ch) yield this.iris.ch; // Fork (Iris)
   }
 
   /** Um personagem desenhado pelo id (agente ou o visitante). */
   person(id: string): Character | undefined {
-    return this.chars.get(id) ?? (this.visitor?.id === id ? this.visitor : undefined);
+    return this.chars.get(id) ?? (this.visitor?.id === id ? this.visitor : undefined) ?? (this.iris.ch?.id === id ? this.iris.ch : undefined);
   }
 
   /** Visita: o visitante surge no elevador da recepção e sai para o hall (null = tira o visitante). */

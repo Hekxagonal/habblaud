@@ -94,6 +94,11 @@ export interface ApiDeps {
    * local com Host local: pela porta do celular, nem com login (403 `local_only`).
    */
   world?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
+  /**
+   * Fork: ponte com a Iris (/api/iris/*, server/iris/http.ts; docs/iris.md). Só pela porta local, com Host local e
+   * conexão pelo loopback (nunca pela porta do celular). Ausente = HABBLAUD_IRIS=0: 404.
+   */
+  iris?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -708,6 +713,14 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
             .then((status) => sendJson(res, 200, { version: deps.version, ...status }))
             .catch((err) => fail(res, err));
       }
+      return true;
+    }
+    if (path === '/api/iris' || path.startsWith('/api/iris/')) {
+      // Fork: a Iris roda no mesmo computador; a página do escritório também (o painel dela).
+      if (!deps.iris) sendJson(res, 404, { error: tr('rota desconhecida') });
+      else if (isRemote(req) || !isLoopbackHost(req.headers.host) || !isLoopbackAddress(req.socket.remoteAddress)) {
+        sendJson(res, 403, { error: 'a ponte com a Iris só aceita o próprio computador (http://127.0.0.1)' });
+      } else deps.iris(req, res, path);
       return true;
     }
     if (deps.timeline?.(req, res, url)) return true;

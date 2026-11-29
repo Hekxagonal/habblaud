@@ -60,6 +60,9 @@ import {
   updateStatusDot,
 } from './widgets';
 import { tr } from '../../../shared/i18n';
+// Fork (Iris): o card e a tarefa da Iris do agente (client/src/iris/ui/badge.ts).
+import { irisTaskFor } from '../../../shared/iris';
+import { IrisTaskBox } from '../iris/ui/badge';
 
 /** Itens da linha do tempo mostrados de início; "Mostrar mais" acrescenta outro tanto. */
 const TIMELINE_STEP = 15;
@@ -264,6 +267,8 @@ class AgentView {
   private linesPlus: HTMLElement;
   private linesMinus: HTMLElement;
   private termRo: HTMLElement;
+  /** Fork (Iris): card e tarefa da Iris. */
+  private irisTask = new IrisTaskBox();
 
   constructor(
     private ctx: UiContext,
@@ -409,6 +414,7 @@ class AgentView {
       h('div', { class: 'ui-hero' }, this.avatar, heroText),
       this.character.el,
       this.title,
+      this.irisTask.el,
       this.gone,
       statusRow,
       this.termBtn,
@@ -541,6 +547,7 @@ class AgentView {
     setText(this.title, a.title ?? '');
     setHidden(this.title, !a.title);
     setTitle(this.title, a.title ?? '');
+    this.irisTask.render(irisTaskFor(this.ctx.store.snapshot?.iris, a)); // Fork (Iris)
     updateAccountChip(this.accChip, account, a.account, a.provider);
     setText(this.accName, account?.name ?? a.account);
     updateProviderTag(this.accProv, provider, account?.name ?? '');

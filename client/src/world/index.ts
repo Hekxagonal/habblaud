@@ -18,6 +18,9 @@ import { Renderer } from './render/renderer';
 import { Sim, type VisitLight } from './sim/sim';
 import { NO_INTENT, VISITOR_ID, visitorInfo, type VisitorIntent } from './sim/visitor';
 import { SoundCues } from './sound-cues';
+// Fork (Iris): clicar na Iris do balcão abre o painel dela (client/src/iris/).
+import { openIrisPanel } from '../iris/bus';
+import { IRIS_ID } from '../iris/model';
 
 export * from './api';
 export type { WorldDebug } from './debug';
@@ -222,9 +225,10 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
 
   const detachInput = attachInput(canvas, camera, {
     pick,
-    click: (hit, at) => (visitMode ? visitClick(hit, at) : setSelection(hit)),
+    click: (hit, at) => (visitMode ? visitClick(hit, at) : hit?.type === 'agent' && hit.id === IRIS_ID ? openIrisPanel() : setSelection(hit)),
     doubleClick: (hit) => {
-      if (hit?.type === 'agent') {
+      if (hit?.type === 'agent' && hit.id === IRIS_ID) openIrisPanel();
+      else if (hit?.type === 'agent') {
         setSelection(hit);
         focusAgent(hit.id, { follow: true });
       } else if (hit?.type === 'room') focusRoom(hit.id);

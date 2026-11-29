@@ -15,6 +15,8 @@ import { buildAnim } from './anim';
 import { drawFxBanner } from './github-fx';
 import type { HeadInfo, Renderer } from './renderer';
 import { tr } from '../../../../shared/i18n';
+// Fork (Iris): refs dos cards na placa da sala e a etiqueta/fala da Iris (client/src/iris/).
+import { IRIS_ID, irisRoomLabel } from '../../iris/model';
 
 // A Pixelify Sans tem o "C" maiúsculo quase fechado (lê-se "Oopa" em vez de "Copa") em qualquer
 // peso/tamanho usado no canvas; os textos do mundo usam a fonte do sistema, sempre legível.
@@ -322,7 +324,7 @@ export class Overlay {
       const hovered = sel.hover === ch.id;
       // o visitante (cena Visita) sempre com o nome e o crachá
       const visitor = ch === this.sim.visitor;
-      const labeled = selected || hovered || ch.mode === 'wait' || showAll || visitor;
+      const labeled = selected || hovered || ch.mode === 'wait' || showAll || visitor || ch.id === IRIS_ID;
       const above = labeled && this.labelAbove(ch);
       const b = this.bubbleFor(ch, head, now, opts, selected, hovered);
       if (b) {
@@ -419,7 +421,9 @@ export class Overlay {
       const anim = room ? buildAnim(room.phase, room.progress(now)) : null;
       // texto da placa quando ela fica grande o bastante para ler; senão, o nome flutuante
       const rect = this.renderer.signRect(vis);
-      const text = room ? room.info.name : vis.id === 'core:recepcao' ? 'Habblaud' : null;
+      // Fork (Iris): "habblaud · L-62" com os cards abertos da sala (o nome real da sala não muda)
+      const roomName = room ? irisRoomLabel(room.info, this.sim.iris.info) : '';
+      const text = room ? roomName : vis.id === 'core:recepcao' ? 'Habblaud' : null;
       const readable = !!rect && rect.h * zoom >= SIGN_MIN_PX;
       if (readable && rect && text && (!anim || anim.sign >= 1)) {
         const ax = this.sx(rect.x);
@@ -438,7 +442,7 @@ export class Overlay {
       if (room) {
         // endereço antigo de uma mudança: o nome já está na sala nova
         if (!room.present || room.ghost || (anim && anim.walls < 0.6)) continue;
-        this.drawRoomPill(room.info.name, cx, cy, colW - 8, room.accounts, this.countIn(room.id), room.theme.accent, room.lightOn);
+        this.drawRoomPill(roomName, cx, cy, colW - 8, room.accounts, this.countIn(room.id), room.theme.accent, room.lightOn);
       } else if (CORE_NAMES[vis.id]) {
         this.drawCorePill(CORE_NAMES[vis.id], cx, cy, colW - 8);
       }
@@ -627,7 +631,8 @@ export class Overlay {
     // fala das rodas (convite, papo, torcida, aposta): curta e por cima da atividade recente
     if (ch.sayText && now < ch.sayUntil && !ch.leaving) {
       const a = Math.min(1, (now - ch.sayAt) / 120, (ch.sayUntil - now) / 300);
-      return this.takeBubble(ch, head, sayIcon(ch.sayText), ch.sayText, 'say', 55, a, ch.sayAt);
+      // Fork (Iris): a fala da Iris passa na frente das atividades na visão geral
+      return this.takeBubble(ch, head, sayIcon(ch.sayText), ch.sayText, 'say', ch.id === IRIS_ID ? 70 : 55, a, ch.sayAt);
     }
     const act = ch.info.activity;
     if (ch.mode === 'shell' && ch.shellSince > 0 && !ch.leaving) {
