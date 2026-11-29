@@ -43,6 +43,26 @@ E na Iris:
 - As ferramentas `escritorio` e `ver_agentes` dizem o que cada agente está fazendo agora.
 - Há uma janela "Escritório" no menu da Iris, e ela sobe o Habblaud sozinha se ele não estiver rodando.
 - A ferramenta `criar_sessao_claude` abre sessões com `claude --bg`, sempre com confirmação numa janela no PC.
+- **Permissões e perguntas dos agentes pela Iris:** com o plugin `habblaud-permissoes` instalado, cada pedido de
+  permissão (e cada pergunta do AskUserQuestion) que o escritório recebe aparece também como cartão dentro da conversa
+  da Iris no PC (com notificação do Windows) e no app do celular (com notificação quando o app não está na tela): o
+  agente, a sala e a pasta, o que ele quer fazer, o comando e os botões (Permitir, as regras "sempre permitir" que o
+  pedido oferecer, Recusar; numa pergunta, as opções, "outra resposta" e Responder). A Iris lê os pedidos do snapshot
+  (`agents[].permission`), busca o detalhe em `GET /api/permissions/:id` e manda o clique para a mesma rota da
+  página, `POST /api/permissions/:id/decision`. Assim há um caminho só: vale a primeira resposta (escritório,
+  terminal, chat da Iris ou celular; as outras levam 409). Respondido, o cartão fica na conversa minimizado, com o que
+  foi decidido e onde; a decisão tomada na página do escritório a Iris lê do feed (as atividades `#perm-ok:`,
+  `#perm-no:` e `#perm-answer:` com o id do pedido). A Iris nunca responde sozinha: só o clique do usuário. Nada mudou
+  no servidor para isso: a conexão da Iris ao `/api/stream` já conta como página local aberta, então com a Iris no ar
+  os pedidos vão ao escritório mesmo sem o navegador aberto. Código em `assistent-iris/src/main/permissions.ts`.
+- **Perguntas da Iris ao usuário:** a ferramenta `perguntar_ao_usuario` dela faz perguntas com opções (uma escolha ou
+  várias), no mesmo cartão, com o nome dela. A pergunta vai no estado (`IrisStatePush.questions`, as pendentes e as
+  respondidas na última meia hora) e aparece aqui de dois jeitos: o balão "Responder uma pergunta" sobre a personagem
+  dela (só o balão: o que ela faz no escritório não muda) e, na conversa do perfil dela, as opções com Responder e
+  "Prefiro não responder" (`client/src/iris/ui/question.ts`). A resposta dada aqui vai em `POST /api/iris/answer`, que
+  a entrega ao callback dela (`{kind: 'answer', id, answers}` ou `{kind: 'answer', id, decline: true}`); vale a
+  primeira resposta entre o chat dela no PC, o celular e o escritório (a Iris devolve 409 para as outras). Respondida,
+  a pergunta fica minimizada na conversa, com o que foi escolhido.
 
 ## Protocolo (v1)
 
@@ -55,7 +75,9 @@ Tipos em [`shared/iris.ts`](../shared/iris.ts).
 | Iris | `PUT /api/iris/state` | `IrisStatePush`: `{protocol: 1, name, mood, emotion, tasks[], workflowUrl, callback: {url, token}}` | `{ok, protocol}` |
 | Iris | `DELETE /api/iris/state` | — (a Iris fechou) | `{ok}` |
 | Iris | `POST /api/iris/say` | `IrisSayPush`: `{id?, text, emotion?, level?, replyTo?}` | `201 IrisLine` |
+| Iris | `GET /api/permissions/:id` e `POST /api/permissions/:id/decision` | as rotas do original (`PermissionDecision`), com o clique do usuário no chat da Iris ou no celular | `200`, ou `409`/`404` se outro lugar respondeu antes |
 | página | `POST /api/iris/messages` | `{text}` | `202 IrisLine` (entregue), `502` (falhou), `503` (Iris fora) |
+| página | `POST /api/iris/answer` | `IrisAnswerPush`: `{id, answers?, decline?}` | `{ok}`; `409` (já respondida em outro lugar), `400`, `404`, `503` |
 | todos | `GET /api/iris` | — | `IrisInfo` ou `{online: false}` |
 
 - A Iris manda o estado a cada mudança e a cada 30 s. Se o Habblaud ficar 75 s sem receber, ela aparece como fora do

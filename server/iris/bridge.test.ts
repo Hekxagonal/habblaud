@@ -188,3 +188,52 @@ describe('modelo 3D da Iris', () => {
     await expect(bridge.avatar('/clip/../../x')).rejects.toThrow(/rota desconhecida/);
   });
 });
+
+describe('IrisBridge: perguntas da Iris ao usuário', () => {
+  const question = {
+    id: 'q-1',
+    mode: 'casual',
+    createdAt: 5,
+    questions: [{ index: 0, question: 'Qual cor?', header: 'Cor', options: [{ index: 0, label: 'Azul' }, { index: 1, label: 'Verde', description: 'a do mato' }] }],
+  };
+
+  it('guarda as perguntas do estado (validadas) e as põe no snapshot', () => {
+    const { bridge } = make();
+    bridge.setState({ protocol: 1, callback: cb, questions: [question, { id: 'sem-perguntas', questions: [] }, { questions: question.questions }] });
+    const info = bridge.info()!;
+    expect(info.questions).toEqual([{ id: 'q-1', mode: 'casual', createdAt: 5, questions: question.questions }]);
+    bridge.setState({ protocol: 1, questions: [] });
+    expect(bridge.info()!.questions).toBeUndefined();
+  });
+
+  it('entrega a resposta ao callback da Iris e já mostra a pergunta respondida', async () => {
+    const { bridge, deliver, onChange } = make();
+    bridge.setState({ protocol: 1, callback: cb, questions: [question] });
+    onChange.mockClear();
+    await expect(bridge.answer({ id: 'q-1', answers: [{ question: 0, options: [1] }] })).resolves.toEqual({ ok: true });
+    expect(deliver).toHaveBeenCalledWith(cb, { kind: 'answer', id: 'q-1', answers: [{ question: 0, options: [1] }] });
+    expect(onChange).toHaveBeenCalled();
+    expect(bridge.info()!.questions![0].answered).toMatchObject({ outcome: expect.stringContaining('escritório'), decisions: ['Cor: Verde'] });
+    await expect(bridge.answer({ id: 'q-1', answers: [{ question: 0, options: [0] }] })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('"Prefiro não responder" vai como decline; resposta inválida, desconhecida ou já dada em outro lugar não passa', async () => {
+    const deliver = vi.fn(async () => {});
+    const { bridge } = make(deliver);
+    bridge.setState({ protocol: 1, callback: cb, questions: [question, { ...question, id: 'q-2' }] });
+    await expect(bridge.answer({ id: 'q-1', answers: [{ question: 0, options: [0, 1] }] })).rejects.toMatchObject({ status: 400 });
+    await expect(bridge.answer({ id: 'nada', decline: true })).rejects.toMatchObject({ status: 404 });
+    await bridge.answer({ id: 'q-1', decline: true });
+    expect(deliver).toHaveBeenLastCalledWith(cb, { kind: 'answer', id: 'q-1', decline: true });
+    deliver.mockRejectedValueOnce(new Error('a Iris respondeu 409'));
+    await expect(bridge.answer({ id: 'q-2', answers: [{ question: 0, other: 'roxo' }] })).rejects.toMatchObject({ status: 409 });
+    expect(bridge.info()!.questions!.find((q) => q.id === 'q-2')!.answered).toBeUndefined();
+  });
+
+  it('fora do ar não responde', async () => {
+    const { bridge, advance } = make();
+    bridge.setState({ protocol: 1, callback: cb, questions: [question] });
+    advance(IRIS_OFFLINE_MS + 1);
+    await expect(bridge.answer({ id: 'q-1', answers: [{ question: 0, options: [0] }] })).rejects.toMatchObject({ status: 503 });
+  });
+});

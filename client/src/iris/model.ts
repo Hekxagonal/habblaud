@@ -116,3 +116,8 @@ export function sendErrorText(status: number, body: unknown): string {
   if (status === 403) return tr('Só dá para conversar com a Iris pelo próprio computador.');
   return typeof err === 'string' && err ? err : tr('erro {0}', [status]);
 }
+
+/** A Iris espera uma resposta do usuário (o balão "Responder uma pergunta" sobre ela). */
+export function irisAsking(iris: Pick<IrisInfo, 'online' | 'questions'> | undefined): boolean {
+  return !!iris?.online && !!iris.questions?.some((q) => !q.answered);
+}

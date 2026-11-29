@@ -1,7 +1,7 @@
 // Fork (Iris): regras puras do perfil da Iris na gaveta da direita (iris/ui/profile.ts): números de hoje e do consumo,
 // a conversa da sessão escolhida com as mensagens mandadas daqui ainda pendentes, a linha do tempo, as sessões que
 // ela abriu e onde ela está no escritório. Sem DOM nem canvas (testado em profile.test.ts).
-import type { IrisActivity, IrisChatMessage, IrisLine, IrisMode, IrisProfile, IrisSpawned, IrisStats, IrisTimelineItem } from '../../../shared/iris';
+import type { IrisActivity, IrisChatMessage, IrisLine, IrisMode, IrisProfile, IrisQuestion, IrisSpawned, IrisStats, IrisTimelineItem } from '../../../shared/iris';
 import { intlLocale, tr } from '../../../shared/i18n';
 import { formatClock, formatInt, formatTokens, formatUSD, relativeTime } from '../ui/format';
 import { KINDS, type GatherKind, type Program } from '../world/social/gathering';
@@ -229,4 +229,19 @@ export function openChatNotice(status: number, body: unknown, mode: IrisMode): {
   const err = (body as { error?: unknown } | null)?.error;
   if (status === 502) return { level: 'warn', text: tr('Não deu para abrir o chat da Iris: {0}', [typeof err === 'string' && err ? err : tr('falha na entrega')]) };
   return { level: 'warn', text: sendErrorText(status, body) };
+}
+
+/** Uma pergunta respondida da Iris fica na conversa (minimizada) por este tempo. */
+export const QUESTION_ANSWERED_SHOWN_MS = 30 * 60_000;
+
+/**
+ * As perguntas da Iris ao usuário que a conversa mostra (as pendentes primeiro, da mais antiga para a mais nova; depois
+ * as respondidas): pendentes em qualquer sessão (para não passar batido), respondidas só na sessão em que foram feitas e
+ * por QUESTION_ANSWERED_SHOWN_MS.
+ */
+export function questionItems(questions: readonly IrisQuestion[] | undefined, mode: string, now: number): IrisQuestion[] {
+  const list = questions ?? [];
+  const pending = list.filter((q) => !q.answered).sort((a, b) => a.createdAt - b.createdAt);
+  const answered = list.filter((q) => q.answered && q.mode === mode && now - q.answered.at < QUESTION_ANSWERED_SHOWN_MS).sort((a, b) => a.answered!.at - b.answered!.at);
+  return [...answered, ...pending];
 }

@@ -171,4 +171,11 @@ export const IRIS_FR: Readonly<Record<string, string>> = {
   // client/src/iris/profile.ts (onde ela está, na cena da pergunta)
   "🙋 Esperando {0}, que vem perguntar algo": "🙋 Attend {0}, qui vient poser une question",
   "💬 Conversando com {0}": "💬 Discute avec {0}",
+
+  // client/src/iris/ui/question.ts (as perguntas da Iris ao usuário)
+  "❓ Pergunta da Iris": "❓ Question d'Iris",
+  "❓ A Iris tem uma pergunta": "❓ Iris a une question",
+  "Prefiro não responder": "Je préfère ne pas répondre",
+  "A Iris está fora do ar: responda no chat dela no computador ou no celular.": "Iris est hors ligne : répondez dans son chat sur l'ordinateur ou sur le téléphone.",
+  "A Iris não recebeu a resposta ({0}).": "Iris n'a pas reçu la réponse ({0}).",
 };

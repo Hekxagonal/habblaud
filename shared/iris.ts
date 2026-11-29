@@ -6,6 +6,8 @@
 // mudança e a cada ~30 s, empurra as falas e recebe as mensagens escritas no escritório por um callback.
 // Nada disso entra em `agents` nem vai ao Habblaud World: fica só em `OfficeSnapshot.iris`.
 
+import type { AskQuestion, PermissionAnswer } from './types';
+
 /** Versão do protocolo; sobe quando um campo muda de sentido. */
 export const IRIS_PROTOCOL = 1;
 
@@ -98,6 +100,29 @@ export interface IrisStatePush {
   emotionSeq?: number;
   /** O modelo 3D que ela veste: muda a versão quando ele muda (o Avatar 3D recarrega). */
   avatar?: { version: string };
+  /** As perguntas dela ao usuário (pendentes e as respondidas há pouco). */
+  questions?: IrisQuestion[];
+}
+
+/**
+ * Uma pergunta da Iris ao usuário (ferramenta perguntar_ao_usuario dela): opções por posição, como o AskUserQuestion
+ * dos agentes. Aparece na conversa dela no perfil (com as opções, para responder por aqui) e, pendente, como o balão
+ * "Responder uma pergunta" sobre ela. Vale a primeira resposta (o chat dela no PC, o celular ou aqui).
+ */
+export interface IrisQuestion {
+  id: string;
+  mode: IrisMode;
+  createdAt: number;
+  questions: AskQuestion[];
+  /** Já respondida (fica minimizada um tempo): como terminou e o que foi decidido. */
+  answered?: { at: number; outcome: string; decisions: string[] };
+}
+
+/** O que a página manda em POST /api/iris/answer: as respostas por posição, ou `decline` (prefere não responder). */
+export interface IrisAnswerPush {
+  id: string;
+  answers?: PermissionAnswer[];
+  decline?: boolean;
 }
 
 /** GET /api/iris/avatar: o modelo 3D dela (os arquivos vêm de /api/iris/avatar/model e /api/iris/avatar/clip/<nome>). */
@@ -192,7 +217,10 @@ export interface IrisMessagePush {
 }
 
 /** O que o Habblaud entrega no callback da Iris. */
-export type IrisDelivery = { kind: 'message'; id: string; text: string; mode: IrisMode } | { kind: 'open-chat'; mode: IrisMode };
+export type IrisDelivery =
+  | { kind: 'message'; id: string; text: string; mode: IrisMode }
+  | { kind: 'open-chat'; mode: IrisMode }
+  | { kind: 'answer'; id: string; answers?: PermissionAnswer[]; decline?: boolean };
 
 export interface IrisSayPush {
   id?: string;
@@ -231,6 +259,8 @@ export interface IrisInfo {
    * a cena do escritório em que o agente vai até ela (client/src/iris/ask-scene.ts). Ausente sem nenhuma recente.
    */
   asks?: IrisAsk[];
+  /** As perguntas dela ao usuário (pendentes e as respondidas há pouco). Ausente sem nenhuma. */
+  questions?: IrisQuestion[];
 }
 
 /** O desfecho de uma pergunta de agente: ela respondeu, recusou (o `reply` é o motivo) ou a chamada falhou. */

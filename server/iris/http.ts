@@ -6,6 +6,7 @@
 //   POST   /api/iris/say        (Iris)    IrisSayPush              -> 201 IrisLine
 //   POST   /api/iris/messages   (página)  {text}                   -> 202 IrisLine (entregue ao callback da Iris)
 //   POST   /api/iris/open-chat  (página)  {mode}                   -> {ok, mode} (a Iris abre a janela de chat)
+//   POST   /api/iris/answer     (página)  IrisAnswerPush           -> {ok} (resposta a uma pergunta da Iris; 409 se já respondida)
 //   GET    /api/iris            (todos)   IrisInfo | {online:false}
 //   GET    /api/iris/profile    (todos)   IrisProfile (conversas, sessões abertas, linha do tempo) | 404
 //   GET    /api/iris/avatar     (todos)   IrisAvatarMeta (repassado da Iris)
@@ -68,6 +69,14 @@ export function createIrisRoutes(bridge: IrisBridge): (req: IncomingMessage, res
       if (method !== 'POST') return only(res, 'POST');
       readJson(req)
         .then((body) => bridge.openChat(body))
+        .then((r) => sendJson(res, 200, r))
+        .catch((err) => fail(res, err));
+      return;
+    }
+    if (path === '/api/iris/answer') {
+      if (method !== 'POST') return only(res, 'POST');
+      readJson(req)
+        .then((body) => bridge.answer(body))
         .then((r) => sendJson(res, 200, r))
         .catch((err) => fail(res, err));
       return;

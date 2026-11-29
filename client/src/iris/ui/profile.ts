@@ -36,6 +36,7 @@ import {
 import { irisPersona, irisSeed } from '../routine';
 import type { IrisRound } from '../stage';
 import { createIrisChip, updateIrisChip } from './badge';
+import { IrisQuestionsView } from './question';
 import { moodLabel } from './panel';
 import { createIrisMark, IRIS_AVATAR, irisDotStatus } from './side';
 import './iris.css';
@@ -240,6 +241,8 @@ export class IrisProfileView {
   private readonly chatScroll: HTMLElement;
   private readonly chat: KeyedList<IrisChatItem>;
   private readonly chatEmpty: HTMLElement;
+  /** As perguntas dela ao usuário, no fim da conversa (iris/ui/question.ts). */
+  private readonly questions: IrisQuestionsView;
   private readonly modeBtns: Record<IrisMode, HTMLButtonElement>;
   private readonly box: HTMLTextAreaElement;
   private readonly sendBtn: HTMLButtonElement;
@@ -306,7 +309,8 @@ export class IrisProfileView {
     // ---- conversa e caixa de mensagem
     const chatList = h('ol', { class: 'iris-chat__list' });
     this.chatEmpty = h('p', { class: 'iris-chat__empty' });
-    this.chatScroll = h('div', { class: 'iris-chat', attrs: { 'aria-live': 'polite' } }, this.chatEmpty, chatList);
+    this.questions = new IrisQuestionsView(() => this.ctx.invalidate());
+    this.chatScroll = h('div', { class: 'iris-chat', attrs: { 'aria-live': 'polite' } }, this.chatEmpty, chatList, this.questions.el);
     this.chat = new KeyedList<IrisChatItem>(chatList, { animate: false, key: (m) => m.key, create: createMsg, update: (li, m) => updateMsg(li, m, this.ctx.now()) });
 
     const seg = h('div', { class: 'ui-seg iris-mode', role: 'radiogroup', attrs: { 'aria-label': tr('Sessão da conversa') } });
@@ -550,7 +554,9 @@ export class IrisProfileView {
     const items = chatItems(this.profile, iris?.lines, this.mode);
     const nearEnd = this.chatScroll.scrollHeight - this.chatScroll.scrollTop - this.chatScroll.clientHeight < NEAR_END_PX;
     this.chat.sync(items);
-    setHidden(this.chatEmpty, items.length > 0);
+    this.questions.sync(iris?.questions, this.mode, online, this.ctx.now());
+    const asked = this.questions.el.childElementCount;
+    setHidden(this.chatEmpty, items.length > 0 || asked > 0);
     setText(
       this.chatEmpty,
       !this.profile && this.inflight
@@ -560,7 +566,7 @@ export class IrisProfileView {
           : tr('Nenhuma mensagem na conversa de trabalho ainda.'),
     );
     // rola até o fim ao abrir, ao trocar de sessão e quando chega mensagem nova (se você já estava perto do fim)
-    const key = `${this.mode}|${items[items.length - 1]?.key ?? ''}|${items.length}`;
+    const key = `${this.mode}|${items[items.length - 1]?.key ?? ''}|${items.length}|${asked}`;
     if (key !== this.lastChatKey) {
       const first = !this.lastChatKey;
       this.lastChatKey = key;

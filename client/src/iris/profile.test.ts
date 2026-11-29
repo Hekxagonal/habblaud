@@ -1,10 +1,13 @@
 // Fork (Iris): regras puras do perfil da Iris (números, conversa por sessão com as pendentes, linha do tempo).
 import { describe, expect, it } from 'vitest';
-import type { IrisChatMessage, IrisLine, IrisProfile, IrisStats, IrisTimelineItem } from '../../../shared/iris';
+import type { IrisChatMessage, IrisLine, IrisProfile, IrisQuestion, IrisStats, IrisTimelineItem } from '../../../shared/iris';
 import { formatClock } from '../ui/format';
+import { irisAsking } from './model';
 import {
   activityView,
   chatItems,
+  questionItems,
+  QUESTION_ANSWERED_SHOWN_MS,
   formatIrisUsd,
   irisStatsView,
   NO_VALUE,
@@ -203,5 +206,29 @@ describe('agora, vida social e ações', () => {
     expect(openChatNotice(200, { ok: true, mode: 'casual' }, 'casual')).toEqual({ level: 'success', text: 'A Iris abriu o chat (Casual) no computador.' });
     expect(openChatNotice(502, { error: 'fetch failed' }, 'work')).toEqual({ level: 'warn', text: 'Não deu para abrir o chat da Iris: fetch failed' });
     expect(openChatNotice(503, { error: 'x' }, 'work').text).toBe('A Iris não está conectada ao escritório agora.');
+  });
+});
+
+describe('perguntas da Iris ao usuário na conversa', () => {
+  const q = (id: string, mode: 'work' | 'casual', createdAt: number, answeredAt?: number): IrisQuestion => ({
+    id,
+    mode,
+    createdAt,
+    questions: [{ index: 0, question: `${id}?`, options: [{ index: 0, label: 'Sim' }] }],
+    ...(answeredAt !== undefined ? { answered: { at: answeredAt, outcome: 'ok', decisions: ['Sim'] } } : {}),
+  });
+
+  it('pendentes em qualquer sessão; respondidas só na sessão delas e por um tempo, antes das pendentes', () => {
+    const now = 10 * 60 * 60_000;
+    const list = [q('p2', 'casual', 20), q('p1', 'work', 10), q('r1', 'work', 1, now - 1_000), q('r2', 'casual', 2, now - 1_000), q('velha', 'work', 0, now - QUESTION_ANSWERED_SHOWN_MS - 1)];
+    expect(questionItems(list, 'work', now).map((x) => x.id)).toEqual(['r1', 'p1', 'p2']);
+    expect(questionItems(undefined, 'work', now)).toEqual([]);
+  });
+
+  it('o balão "Responder uma pergunta" só com a Iris no ar e uma pergunta pendente', () => {
+    expect(irisAsking({ online: true, questions: [q('a', 'work', 1)] })).toBe(true);
+    expect(irisAsking({ online: true, questions: [q('a', 'work', 1, 2)] })).toBe(false);
+    expect(irisAsking({ online: false, questions: [q('a', 'work', 1)] })).toBe(false);
+    expect(irisAsking(undefined)).toBe(false);
   });
 });

@@ -635,6 +635,8 @@ export class Overlay {
       // Fork (Iris): a fala da Iris passa na frente das atividades na visão geral
       return this.takeBubble(ch, head, sayIcon(ch.sayText), ch.sayText, 'say', ch.id === IRIS_ID ? 70 : 55, a, ch.sayAt);
     }
+    // Fork (Iris): uma pergunta dela ao usuário esperando resposta (iris/stage.ts põe o waitingFor), depois da fala
+    if (ch.id === IRIS_ID && ch.info.waitingFor) return this.takeBubble(ch, head, '❓', waitBubbleText(ch.info.waitingFor), 'alert', 100, 1, now);
     const act = ch.info.activity;
     if (ch.mode === 'shell' && ch.shellSince > 0 && !ch.leaving) {
       const sb = this.shellBubble(ch, head, now, opts, selected, hovered);

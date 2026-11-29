@@ -28,7 +28,7 @@ import type { Step } from '../world/sim/steps';
 import { active, type GatherKind, type Gathering, type Program } from '../world/social/gathering';
 import type { AppearanceParts } from '../../../shared/appearance';
 import { IRIS_LINES, irisVoice, pickLine, type IrisSolo } from './lines';
-import { bubbleText, IRIS_ID, IRIS_LANYARD, IrisLineTracker, SAY_QUEUE_MAX, sayDurationMs } from './model';
+import { bubbleText, IRIS_ID, IRIS_LANYARD, irisAsking, IrisLineTracker, SAY_QUEUE_MAX, sayDurationMs } from './model';
 import { irisSeed, planIrisOuting, type RoutineHost } from './routine';
 import { IrisAskScenes, type SceneHost } from './ask-scene';
 
@@ -185,6 +185,9 @@ export class IrisStage {
     if (!this.ch) this.ch = this.spawn(iris, now);
     if (!this.ch) return;
     if (this.ch.info.name !== iris.name) this.ch.info = { ...this.ch.info, name: iris.name };
+    // pergunta dela ao usuário esperando resposta: o balão "Responder uma pergunta" (world/render/overlay.ts), sem mudar o que ela faz
+    const waitingFor = irisAsking(iris) ? tr('responder uma pergunta') : undefined;
+    if (this.ch.info.waitingFor !== waitingFor) this.ch.info = { ...this.ch.info, waitingFor };
     this.queue.push(...fresh);
     if (this.queue.length > SAY_QUEUE_MAX) this.queue.splice(0, this.queue.length - SAY_QUEUE_MAX);
   }

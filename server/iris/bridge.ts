@@ -22,9 +22,12 @@ import {
   type IrisLevel,
   type IrisLine,
   type IrisMood,
+  type IrisQuestion,
   type IrisTask,
   type IrisTaskStatus,
 } from '../../shared/iris';
+import { answerSummary, checkAnswers } from '../../shared/answers';
+import type { AskQuestion } from '../../shared/types';
 import { GITHUB_LIVE_MS } from '../model/office';
 import { IrisAskLog, type IrisAskSignal } from './asks';
 
@@ -177,6 +180,42 @@ function parseTimeline(raw: unknown): IrisTimelineItem | undefined {
   return { at: epoch(r.at) ?? 0, icon: str(r.icon, 8) ?? '•', text, kind };
 }
 
+const MAX_QUESTIONS = 10;
+
+function parseAskQuestion(raw: unknown): AskQuestion | undefined {
+  const r = rec(raw);
+  const question = str(r?.question, 300);
+  if (!r || !question || typeof r.index !== 'number' || !Number.isInteger(r.index) || r.index < 0) return undefined;
+  const options = (Array.isArray(r.options) ? r.options.slice(0, 8) : [])
+    .map((o) => {
+      const x = rec(o);
+      const label = str(x?.label, 80);
+      if (!x || !label || typeof x.index !== 'number' || !Number.isInteger(x.index) || x.index < 0) return undefined;
+      const description = str(x.description, 200);
+      return { index: x.index, label, ...(description ? { description } : {}) };
+    })
+    .filter((o): o is AskQuestion['options'][number] => !!o);
+  if (!options.length) return undefined;
+  const header = str(r.header, 30);
+  return { index: r.index, question, ...(header ? { header } : {}), ...(r.multiSelect === true ? { multiSelect: true } : {}), options };
+}
+
+/** Uma pergunta da Iris ao usuário (IrisStatePush.questions). */
+export function parseQuestion(raw: unknown): IrisQuestion | undefined {
+  const r = rec(raw);
+  const id = str(r?.id, 80);
+  const questions = (Array.isArray(r?.questions) ? r.questions.slice(0, 4) : []).map(parseAskQuestion).filter((q): q is AskQuestion => !!q);
+  if (!r || !id || !questions.length) return undefined;
+  const a = rec(r.answered);
+  return {
+    id,
+    mode: oneOf(r.mode, IRIS_MODES) ?? 'work',
+    createdAt: epoch(r.createdAt) ?? 0,
+    questions,
+    ...(a ? { answered: { at: epoch(a.at) ?? 0, outcome: str(a.outcome, 200) ?? '', decisions: (Array.isArray(a.decisions) ? a.decisions : []).slice(0, 4).map((d) => str(d, 300)).filter((d): d is string => !!d) } } : {}),
+  };
+}
+
 export const defaultDeliver: IrisDeliver = async (callback, message) => {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), DELIVERY_TIMEOUT_MS);
@@ -214,6 +253,8 @@ export class IrisBridge {
   private emotionSeq = 0;
   private avatarVersion: string | undefined;
   private profileKey = '';
+  /** As perguntas dela ao usuário (pendentes e as respondidas há pouco). */
+  private questions: IrisQuestion[] = [];
   /** As perguntas dos agentes vistas ao vivo (a cena do escritório; asks.ts). */
   private readonly asks = new IrisAskLog();
   private readonly now: () => number;
@@ -253,6 +294,7 @@ export class IrisBridge {
     if (chat) for (const m of IRIS_MODES) if (m in chat) this.chat[m] = list(chat[m], MAX_CHAT, parseChat);
     if ('spawned' in r) this.spawned = list(r.spawned, MAX_SPAWNED, parseSpawned);
     if ('timeline' in r) this.timeline = list(r.timeline, MAX_TIMELINE, parseTimeline);
+    if ('questions' in r) this.questions = list(r.questions, MAX_QUESTIONS, parseQuestion);
     // O perfil só "muda" (e a página relê) quando o conteúdo muda de fato.
     const key = JSON.stringify([this.chat, this.mode, this.spawned, this.timeline]);
     if (key !== this.profileKey) {
@@ -327,6 +369,36 @@ export class IrisBridge {
       throw new IrisError(502, err instanceof Error ? err.message.slice(0, 200) : 'falha na entrega');
     }
     return { ok: true, mode };
+  }
+
+  /**
+   * POST /api/iris/answer: a resposta do usuário, dada aqui, a uma pergunta da Iris. Vai ao callback dela, que decide
+   * (vale a primeira resposta: 409 se já respondida em outro lugar). Respondida, a pergunta já aparece minimizada.
+   */
+  async answer(raw: unknown): Promise<{ ok: true }> {
+    const r = rec(raw);
+    const q = this.questions.find((x) => x.id === str(r?.id, 80));
+    if (!q) throw new IrisError(404, 'pergunta desconhecida: já foi respondida ou a Iris a retirou');
+    if (q.answered) throw new IrisError(409, 'esta pergunta já foi respondida');
+    const decline = r?.decline === true;
+    const answers = decline ? undefined : checkAnswers(q.questions, r?.answers as never);
+    if (!decline && !answers) throw new IrisError(400, 'resposta que não serve para esta pergunta (cada pergunta uma vez, com as opções dela)');
+    const callback = this.callback;
+    if (!this.online() || !callback) throw new IrisError(503, 'a Iris não está conectada ao escritório agora');
+    try {
+      await this.deliver(callback, { kind: 'answer', id: q.id, ...(answers ? { answers } : { decline: true }) });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (/ 409$/.test(msg)) throw new IrisError(409, 'esta pergunta já foi respondida em outro lugar');
+      throw new IrisError(502, msg.slice(0, 200) || 'falha na entrega');
+    }
+    q.answered = {
+      at: this.now(),
+      outcome: decline ? '🚫 Você preferiu não responder (no escritório).' : '💬 Respondido no escritório.',
+      decisions: answers ? answerSummary(q.questions, answers).split(' · ') : [],
+    };
+    this.deps.onChange();
+    return { ok: true };
   }
 
   /**
@@ -421,6 +493,7 @@ export class IrisBridge {
       emotionSeq: this.emotionSeq,
       ...(this.avatarVersion ? { avatarVersion: this.avatarVersion } : {}),
       ...(online && asks.length ? { asks } : {}),
+      ...(this.questions.length ? { questions: this.questions.map((q) => ({ ...q, questions: q.questions.map((x) => ({ ...x, options: x.options.map((o) => ({ ...o })) })), ...(q.answered ? { answered: { ...q.answered, decisions: [...q.answered.decisions] } } : {}) })) } : {}),
     };
   }
 
