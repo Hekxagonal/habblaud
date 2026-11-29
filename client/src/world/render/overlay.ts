@@ -17,6 +17,7 @@ import type { HeadInfo, Renderer } from './renderer';
 import { tr } from '../../../../shared/i18n';
 // Fork (Iris): refs dos cards na placa da sala e a etiqueta/fala da Iris (client/src/iris/).
 import { IRIS_ID, irisRoomLabel } from '../../iris/model';
+import { drawIrisIcon } from '../../iris/icon';
 
 // A Pixelify Sans tem o "C" maiúsculo quase fechado (lê-se "Oopa" em vez de "Copa") em qualquer
 // peso/tamanho usado no canvas; os textos do mundo usam a fonte do sistema, sempre legível.
@@ -813,7 +814,7 @@ export class Overlay {
   /** Mini-balões das conversas (só emoji). */
   private drawChats(now: number): void {
     const { ctx } = this;
-    for (const ch of this.sim.chars.values()) {
+    for (const ch of this.sim.people()) { // Fork (Iris): people() (a Iris também reage nas rodas)
       if (!ch.chatEmoji || now > ch.chatUntil) continue;
       const head = this.renderer.heads.get(ch.id);
       if (!head || !head.visible) continue;
@@ -878,7 +879,7 @@ export class Overlay {
     const ch = l.ch;
     const acc = this.sim.accounts.get(ch.info.account);
     const nameW = this.measure(LABEL_FONT, ch.info.name);
-    const chipW = acc ? 13 : 0;
+    const chipW = acc || ch.id === IRIS_ID ? 13 : 0; // Fork (Iris): o ícone dela no lugar do selo da conta
     const visitor = ch === this.sim.visitor;
     const badgeW = visitor ? this.measure(BADGE_FONT, visitorBadge()) + 7 : ch.info.kind === 'sub' && !l.compact ? this.measure(BADGE_FONT, 'SUB') + 7 : 0;
     const codexW = ch.info.provider === 'codex' && !l.compact ? this.measure(BADGE_FONT, CODEX_BADGE) + 7 : 0;
@@ -946,6 +947,10 @@ export class Overlay {
       ctx.fillStyle = luminance(acc.color) > 0.62 ? '#1d2330' : '#ffffff';
       ctx.fillText(acc.short.slice(0, 1), cx + 5, y + h / 2 + 0.5);
       ctx.textAlign = 'left';
+      cx += chipW;
+    } else if (ch.id === IRIS_ID) {
+      // Fork (Iris): o ícone do app dela (client/src/iris/icon.ts), do tamanho do selo da conta
+      drawIrisIcon(ctx, cx + 5, y + h / 2, 5);
       cx += chipW;
     }
     ctx.font = LABEL_FONT;

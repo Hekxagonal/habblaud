@@ -38,6 +38,9 @@ import * as L from './lines';
 import { bondBetween, hasTrait, personaFor, TRAITS, type Persona, type TraitId } from './persona';
 import { DELIVERY_REWARD, TURN_REWARD, Wallets, type StorageLike } from './wallet';
 import { tr } from '../../../../shared/i18n';
+// Fork (Iris): a Iris (client/src/iris/) entra nas rodas sem estar em `Sim.chars`: os membros são achados por
+// `sim.person`, ela conta como companhia, nunca joga partida (nem aposta) e fala com a voz dela.
+import { IRIS_ID } from '../../iris/model';
 
 /** Texto flutuante sobre a cabeça ("+🪙10"), desenhado pelo overlay. */
 export interface Floater {
@@ -108,7 +111,7 @@ export class Social {
     if (c.gone || c.leaving || c.arriving || c.inside || c.gathering) return false;
     if (c.mode !== 'idle' && c.mode !== 'shell') return false;
     if (c.step || c.queue.length) return false;
-    if (!c.homeSpot || c.atSpot !== c.homeSpot) return false;
+    if ((!c.homeSpot || c.atSpot !== c.homeSpot) && !this.sim.iris.available(c, now)) return false; // Fork (Iris): no balcão
     if (now < c.reactUntil) return false;
     if (c.mode === 'shell' && (!c.shellSince || now - c.shellSince < SHELL_SOCIAL_MIN_MS)) return false;
     return true;
@@ -116,13 +119,13 @@ export class Social {
 
   private candidates(ch: Character, now: number): Character[] {
     const out: Character[] = [];
-    for (const c of this.sim.chars.values()) if (c !== ch && this.canJoin(c, now)) out.push(c);
+    for (const c of this.sim.people()) if (c !== ch && this.canJoin(c, now)) out.push(c); // Fork (Iris): people()
     return out;
   }
 
   /** Há alguém livre para uma roda com `ch`? */
   hasCompany(ch: Character, now: number): boolean {
-    for (const c of this.sim.chars.values()) if (c !== ch && this.canJoin(c, now)) return true;
+    for (const c of this.sim.people()) if (c !== ch && this.canJoin(c, now)) return true; // Fork (Iris): people()
     return [...this.gatherings].some((g) => this.openSpotFor(g, ch) !== undefined);
   }
 
@@ -180,6 +183,9 @@ export class Social {
 
   private start(kind: GatherKind, host: Character, cands: Character[], now: number, groupOnly: boolean, wantOverride?: number, forced = false): boolean {
     const info = KINDS[kind];
+    // Fork (Iris): partida (com ou sem aposta) é só entre agentes; a Iris torce de fora (join como torcida)
+    if (info.match && host.id === IRIS_ID) return false;
+    if (info.match) cands = cands.filter((c) => c.id !== IRIS_ID);
     const rng = host.rng;
     const hp = personaFor(host.info.seed);
     let want: number;
@@ -251,7 +257,7 @@ export class Social {
       g.bet = betFor(kind, hp, personaFor(b.info.seed), this.wallets.coins(a.id), this.wallets.coins(b.id), bondBetween(a.info.seed, b.info.seed), g.rng);
     }
     this.gatherings.add(g);
-    for (const m of g.members) this.dispatch(g, m, this.sim.chars.get(m.id)!, now);
+    for (const m of g.members) this.dispatch(g, m, this.sim.person(m.id)!, now);
     this.invite(g, host, chosen, now);
     return true;
   }
@@ -578,7 +584,7 @@ export class Social {
     if (g.phase !== 'run') return;
     if (KINDS[g.kind].match && m.role === 'player') {
       const other = players(g)[0];
-      const oc = other ? this.sim.chars.get(other.id) : undefined;
+      const oc = other ? this.sim.person(other.id) : undefined;
       if (oc) {
         this.say(oc, tr('Ganhei por W.O.! 😎'), now);
         this.act(other!, 'cheer', 'none', 1600, now);
@@ -611,7 +617,7 @@ export class Social {
     // quem ainda estava a caminho volta direto para a mesa
     for (const m of g.members) {
       if (m.left || m.arrived) continue;
-      const c = this.sim.chars.get(m.id);
+      const c = this.sim.person(m.id);
       if (c && c.gathering === g) this.sim.clearPlan(c);
     }
     void now;
@@ -664,7 +670,7 @@ export class Social {
         g.pending[n++] = p;
         continue;
       }
-      const c = this.sim.chars.get(p.id);
+      const c = this.sim.person(p.id);
       if (c) this.say(c, p.text, now);
     }
     g.pending.length = n;
@@ -686,7 +692,7 @@ export class Social {
 
   private dropMember(g: Gathering, m: Member): void {
     m.left = true;
-    const c = this.sim.chars.get(m.id);
+    const c = this.sim.person(m.id);
     if (c && c.gathering === g) this.sim.clearPlan(c);
   }
 
@@ -730,7 +736,7 @@ export class Social {
   /** Pose de base de cada um enquanto a roda rola. */
   private basePose(g: Gathering, m: Member, now: number): void {
     const rng = g.rng;
-    const c = this.sim.chars.get(m.id);
+    const c = this.sim.person(m.id);
     const p = c ? personaFor(c.info.seed) : null;
     switch (g.kind) {
       case 'tv':
@@ -1202,6 +1208,10 @@ export class Social {
   // =================================================================== utilidades
 
   say(ch: Character, text: string, now: number, ms = SAY_MS): void {
+    // Fork (Iris): a voz dela nas rodas (iris/lines.ts); null = ela está falando de verdade (não cobre o balão)
+    const own = this.sim.iris.voice(ch, text);
+    if (own === null) return;
+    text = own;
     ch.sayText = text;
     ch.sayAt = now;
     ch.sayUntil = now + ms;
@@ -1236,7 +1246,7 @@ export class Social {
   }
 
   private charOf(m: Member | undefined): Character | undefined {
-    return m ? this.sim.chars.get(m.id) : undefined;
+    return m ? this.sim.person(m.id) : undefined;
   }
 
   private randomOf<T>(list: readonly T[], rng: () => number): T | undefined {

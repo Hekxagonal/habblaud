@@ -19,7 +19,7 @@ import { Sim, type VisitLight } from './sim/sim';
 import { NO_INTENT, VISITOR_ID, visitorInfo, type VisitorIntent } from './sim/visitor';
 import { SoundCues } from './sound-cues';
 // Fork (Iris): clicar na Iris do balcão abre o painel dela (client/src/iris/).
-import { openIrisPanel } from '../iris/bus';
+import { openIrisPanel, setIrisSocialProbe } from '../iris/bus';
 import { IRIS_ID } from '../iris/model';
 
 export * from './api';
@@ -71,6 +71,8 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
   const soundCbs = new Set<(c: SoundCue) => void>();
   const roomMenuCbs = new Set<(roomId: string, at: { x: number; y: number }) => void>();
   let cues = new SoundCues(sim, camera);
+  // Fork (Iris): a vida social dela no painel vem do palco do escritório (a Visita não tem Iris)
+  if (!visitMode) setIrisSocialProbe(() => sim.iris.social());
   let selection: Selection = null;
   let hover: string | null = null;
   let mouse: { x: number; y: number } | null = null;

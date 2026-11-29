@@ -15,6 +15,8 @@ import { tr } from '../../../shared/i18n';
 // Fork (Iris): selo do card na linha do agente (client/src/iris/ui/badge.ts).
 import { irisTaskFor } from '../../../shared/iris';
 import { syncIrisChip } from '../iris/ui/badge';
+// Fork (Iris): a Iris como primeira entrada da lista (client/src/iris/ui/side.ts).
+import { IrisSideEntry } from '../iris/ui/side';
 
 interface RoomRefs {
   head: HTMLButtonElement;
@@ -59,6 +61,7 @@ export class Sidebar implements UiComponent {
   private emptyText: HTMLElement;
   private clearBtn: HTMLButtonElement;
   private lastSelKey = '';
+  private iris: IrisSideEntry; // Fork (Iris)
 
   constructor(private ctx: UiContext) {
     this.input = h('input', {
@@ -108,7 +111,8 @@ export class Sidebar implements UiComponent {
 
     this.scroller = h('div', { class: 'ui-side__scroll' });
     const list = h('div', { class: 'ui-rooms', role: 'list', attrs: { 'aria-label': tr('Salas') } });
-    this.scroller.append(list);
+    this.iris = new IrisSideEntry(ctx); // Fork (Iris)
+    this.scroller.append(h('div', { class: 'ui-rooms iris-side-list', role: 'list', attrs: { 'aria-label': 'Iris' } }, this.iris.el), list);
     this.rooms = new KeyedList<RoomGroup>(list, {
       key: (g) => g.room.id,
       create: (g) => this.createRoom(g),
@@ -156,6 +160,7 @@ export class Sidebar implements UiComponent {
     const groups = orderRooms(groupRooms(snap, { query: this.query, hiddenAccounts: hidden }), (g) => g.room.id);
     this.shownRooms = groups.map((g) => g.room.id);
     this.rooms.sync(groups);
+    this.iris.render(this.query); // Fork (Iris)
 
     const filtering = this.query.trim().length > 0 || hidden.size > 0;
     const total = snap?.agents.length ?? 0;

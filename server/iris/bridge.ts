@@ -7,7 +7,16 @@ import {
   IRIS_OFFLINE_MS,
   IRIS_PROTOCOL,
   IRIS_TEXT_MAX,
+  IRIS_MODES,
+  type IrisActivity,
   type IrisCard,
+  type IrisChatMessage,
+  type IrisDelivery,
+  type IrisMode,
+  type IrisProfile,
+  type IrisSpawned,
+  type IrisStats,
+  type IrisTimelineItem,
   type IrisEmotion,
   type IrisInfo,
   type IrisLevel,
@@ -33,11 +42,19 @@ export class IrisError extends Error {
 }
 
 /** Entrega uma mensagem do escritório à Iris (POST no callback dela). Trocável nos testes. */
-export type IrisDeliver = (callback: { url: string; token: string }, message: { id: string; text: string }) => Promise<void>;
+export type IrisDeliver = (callback: { url: string; token: string }, message: IrisDelivery) => Promise<void>;
+
+const MAX_CHAT = 40;
+const MAX_SPAWNED = 30;
+const MAX_TIMELINE = 200;
+const TIMELINE_KINDS: readonly IrisTimelineItem['kind'][] = ['request', 'tool', 'reply', 'notice', 'spawn', 'error'];
+const ROLES = ['user', 'iris'] as const;
 
 export interface IrisBridgeDeps {
   onChange: () => void;
   deliver?: IrisDeliver;
+  /** Busca de arquivo do modelo 3D na Iris (trocável nos testes). */
+  fetchAvatar?: (url: string, headers: Record<string, string>) => Promise<{ status: number; type: string; body: Buffer; etag?: string }>;
   now?: () => number;
 }
 
@@ -96,6 +113,68 @@ export function parseTask(raw: unknown): IrisTask | undefined {
   };
 }
 
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+const epoch = (v: unknown): number | undefined => num(v) ?? (Date.parse(String(v ?? '')) || undefined);
+const rec = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+const list = <T>(v: unknown, max: number, parse: (x: unknown) => T | undefined): T[] =>
+  Array.isArray(v) ? v.slice(-max).map(parse).filter((x): x is T => x !== undefined) : [];
+
+export function parseActivity(raw: unknown): IrisActivity | undefined {
+  const r = rec(raw);
+  const text = str(r?.text, 120);
+  if (!r || !text) return undefined;
+  const by = str(r.by, 60);
+  return { icon: str(r.icon, 8) ?? '•', text, since: epoch(r.since) ?? 0, ...(by ? { by } : {}) };
+}
+
+export function parseStats(raw: unknown): IrisStats | undefined {
+  const r = rec(raw);
+  if (!r) return undefined;
+  const n = (k: string) => num(r[k]) ?? 0;
+  const first = epoch(r.firstActivityToday);
+  const remaining = num(r.remainingTodayUsd);
+  return {
+    toolCallsToday: n('toolCallsToday'),
+    tokensInToday: n('tokensInToday'),
+    tokensOutToday: n('tokensOutToday'),
+    agentsSpawnedToday: n('agentsSpawnedToday'),
+    callsToday: n('callsToday'),
+    costTodayUsd: n('costTodayUsd'),
+    costMonthUsd: n('costMonthUsd'),
+    dailyBudgetUsd: n('dailyBudgetUsd'),
+    ...(first ? { firstActivityToday: first } : {}),
+    ...(remaining !== undefined ? { remainingTodayUsd: remaining } : {}),
+  };
+}
+
+function parseChat(raw: unknown): IrisChatMessage | undefined {
+  const r = rec(raw);
+  const id = str(r?.id, 80);
+  const role = oneOf(r?.role, ROLES);
+  const text = typeof r?.text === 'string' ? r.text.slice(0, IRIS_TEXT_MAX) : undefined;
+  if (!r || !id || !role || text === undefined) return undefined;
+  const origin = str(r.origin, 60);
+  const error = str(r.error, 300);
+  return { id, role, text, at: epoch(r.at) ?? 0, ...(r.notice === true ? { notice: true } : {}), ...(origin ? { origin } : {}), ...(error ? { error } : {}) };
+}
+
+function parseSpawned(raw: unknown): IrisSpawned | undefined {
+  const r = rec(raw);
+  const id = str(r?.id, 80);
+  if (!r || !id) return undefined;
+  const card = str(r.card, 80);
+  const error = str(r.error, 300);
+  return { id, name: str(r.name, 80) ?? id, folder: str(r.folder, 1000) ?? '', at: epoch(r.at) ?? 0, ok: r.ok !== false, ...(card ? { card } : {}), ...(error ? { error } : {}) };
+}
+
+function parseTimeline(raw: unknown): IrisTimelineItem | undefined {
+  const r = rec(raw);
+  const text = str(r?.text, 200);
+  const kind = oneOf(r?.kind, TIMELINE_KINDS);
+  if (!r || !text || !kind) return undefined;
+  return { at: epoch(r.at) ?? 0, icon: str(r.icon, 8) ?? '•', text, kind };
+}
+
 export const defaultDeliver: IrisDeliver = async (callback, message) => {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), DELIVERY_TIMEOUT_MS);
@@ -123,6 +202,16 @@ export class IrisBridge {
   private workflowUrl: string | undefined;
   private callback: { url: string; token: string } | undefined;
   private wasOnline = false;
+  private activity: IrisActivity | undefined;
+  private stats: IrisStats | undefined;
+  private mode: IrisMode = 'work';
+  private chat: Record<IrisMode, IrisChatMessage[]> = { work: [], casual: [] };
+  private spawned: IrisSpawned[] = [];
+  private timeline: IrisTimelineItem[] = [];
+  private profileRev = 0;
+  private emotionSeq = 0;
+  private avatarVersion: string | undefined;
+  private profileKey = '';
   private readonly now: () => number;
   private readonly deliver: IrisDeliver;
 
@@ -151,6 +240,21 @@ export class IrisBridge {
     const wf = str(r.workflowUrl, 300);
     this.workflowUrl = wf && /^https?:\/\//i.test(wf) ? wf : undefined;
     if ('callback' in r) this.callback = localCallback(r.callback);
+    if ('activity' in r) this.activity = parseActivity(r.activity);
+    if ('stats' in r) this.stats = parseStats(r.stats);
+    this.mode = oneOf(r.mode, IRIS_MODES) ?? this.mode;
+    this.emotionSeq = num(r.emotionSeq) ?? this.emotionSeq;
+    if ('avatar' in r) this.avatarVersion = str(rec(r.avatar)?.version, 300);
+    const chat = rec(r.chat);
+    if (chat) for (const m of IRIS_MODES) if (m in chat) this.chat[m] = list(chat[m], MAX_CHAT, parseChat);
+    if ('spawned' in r) this.spawned = list(r.spawned, MAX_SPAWNED, parseSpawned);
+    if ('timeline' in r) this.timeline = list(r.timeline, MAX_TIMELINE, parseTimeline);
+    // O perfil só "muda" (e a página relê) quando o conteúdo muda de fato.
+    const key = JSON.stringify([this.chat, this.mode, this.spawned, this.timeline]);
+    if (key !== this.profileKey) {
+      this.profileKey = key;
+      this.profileRev++;
+    }
     this.deps.onChange();
     return { ok: true, protocol: IRIS_PROTOCOL };
   }
@@ -192,18 +296,72 @@ export class IrisBridge {
     const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const text = str(r.text, IRIS_TEXT_MAX);
     if (!text) throw new IrisError(400, 'esperado {text}');
+    const mode = oneOf(r.mode, IRIS_MODES) ?? 'work';
     const callback = this.callback;
     if (!this.online() || !callback) throw new IrisError(503, 'a Iris não está conectada ao escritório agora');
-    const line: IrisLine = { id: randomUUID(), from: 'user', text, at: this.now(), delivery: 'sent' };
+    const line: IrisLine = { id: randomUUID(), from: 'user', text, at: this.now(), delivery: 'sent', mode };
     this.push(line);
     try {
-      await this.deliver(callback, { id: line.id, text });
+      await this.deliver(callback, { kind: 'message', id: line.id, text, mode });
     } catch (err) {
       line.delivery = 'failed';
       line.error = err instanceof Error ? err.message.slice(0, 200) : 'falha na entrega';
       this.deps.onChange();
     }
     return line;
+  }
+
+  /** POST /api/iris/open-chat: pede à Iris para abrir a janela de chat dela no computador, na sessão escolhida. */
+  async openChat(raw: unknown): Promise<{ ok: true; mode: IrisMode }> {
+    const mode = oneOf(rec(raw)?.mode, IRIS_MODES) ?? this.mode;
+    const callback = this.callback;
+    if (!this.online() || !callback) throw new IrisError(503, 'a Iris não está conectada ao escritório agora');
+    try {
+      await this.deliver(callback, { kind: 'open-chat', mode });
+    } catch (err) {
+      throw new IrisError(502, err instanceof Error ? err.message.slice(0, 200) : 'falha na entrega');
+    }
+    return { ok: true, mode };
+  }
+
+  /**
+   * GET /api/iris/avatar*: busca na Iris (GET <callback>/../avatar*, com o mesmo token) o modelo 3D dela e os clipes.
+   * A página nunca fala direto com a Iris; o servidor repassa. `etag` permite 304.
+   */
+  async avatar(sub: string, etag?: string): Promise<{ status: number; type: string; body: Buffer; etag?: string }> {
+    const callback = this.callback;
+    if (!this.online() || !callback) throw new IrisError(503, 'a Iris não está conectada ao escritório agora');
+    if (sub !== '' && sub !== '/model' && !/^\/clip\/[A-Za-z0-9_-]{1,40}$/.test(sub)) throw new IrisError(404, 'rota desconhecida');
+    const url = new URL(`/avatar${sub}`, callback.url).toString();
+    const res = await this.fetchAvatar(url, { Authorization: `Bearer ${callback.token}`, ...(etag ? { 'If-None-Match': etag } : {}) });
+    return res;
+  }
+
+  private async fetchAvatar(url: string, headers: Record<string, string>): Promise<{ status: number; type: string; body: Buffer; etag?: string }> {
+    if (this.deps.fetchAvatar) return this.deps.fetchAvatar(url, headers);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30_000);
+    try {
+      const res = await fetch(url, { headers, signal: ctrl.signal });
+      const tag = res.headers.get('etag') ?? undefined;
+      return { status: res.status, type: res.headers.get('content-type') ?? 'application/octet-stream', body: Buffer.from(await res.arrayBuffer()), ...(tag ? { etag: tag } : {}) };
+    } catch (err) {
+      throw new IrisError(502, err instanceof Error ? err.message.slice(0, 200) : 'falha ao buscar o modelo');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** GET /api/iris/profile: as conversas, as sessões abertas e a linha do tempo. */
+  profile(): IrisProfile | undefined {
+    if (!this.seen) return undefined;
+    return {
+      chat: { work: this.chat.work.map((m) => ({ ...m })), casual: this.chat.casual.map((m) => ({ ...m })) },
+      mode: this.mode,
+      spawned: this.spawned.map((x) => ({ ...x })),
+      timeline: this.timeline.map((x) => ({ ...x })),
+      rev: this.profileRev,
+    };
   }
 
   /** Chamado pelo relógio do escritório: a Iris some do ar sem estado novo. */
@@ -230,6 +388,13 @@ export class IrisBridge {
       lines: this.lines.map((l) => ({ ...l })),
       ...(this.workflowUrl ? { workflowUrl: this.workflowUrl } : {}),
       lastSeenAt: this.lastSeenAt,
+      ...(online && this.activity ? { activity: { ...this.activity } } : {}),
+      ...(this.stats ? { stats: { ...this.stats } } : {}),
+      mode: this.mode,
+      profileRev: this.profileRev,
+      spawnedCount: this.spawned.length,
+      emotionSeq: this.emotionSeq,
+      ...(this.avatarVersion ? { avatarVersion: this.avatarVersion } : {}),
     };
   }
 

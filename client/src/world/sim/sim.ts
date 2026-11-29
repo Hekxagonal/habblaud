@@ -154,7 +154,7 @@ export class Sim {
     mode: SimMode = {},
   ) {
     this.visit = !!mode.visit;
-    this.iris = new IrisStage(art);
+    this.iris = new IrisStage(art, this, options);
     this.social = new Social(this, storage);
     this.building = assembleBuilding(columnsFor([]), [], 0);
     this.finder = new PathFinder(this.building.grid);
@@ -1736,6 +1736,33 @@ export class Sim {
     if (this.iris.ch) yield this.iris.ch; // Fork (Iris)
   }
 
+  /**
+   * Fork (Iris): roda a fila de passos de um personagem fora de `chars` (a Iris; client/src/iris/stage.ts), com os
+   * mesmos passos dos agentes. Devolve false quando a fila está vazia.
+   */
+  runQueue(ch: Character, dt: number, now: number): boolean {
+    if (!ch.step) {
+      if (ch.replan) {
+        ch.replan = false;
+        this.clearPlan(ch);
+      }
+      ch.step = ch.queue.shift() ?? null;
+      ch.stepT = 0;
+      ch.stepStarted = false;
+    }
+    if (!ch.step) return false;
+    const done = this.runStep(ch, ch.step, dt, now);
+    ch.stepT += dt * 1000;
+    if (done) {
+      ch.step = null;
+      if (ch.replan) {
+        ch.replan = false;
+        this.clearPlan(ch);
+      }
+    }
+    return true;
+  }
+
   /** Um personagem desenhado pelo id (agente ou o visitante). */
   person(id: string): Character | undefined {
     return this.chars.get(id) ?? (this.visitor?.id === id ? this.visitor : undefined) ?? (this.iris.ch?.id === id ? this.iris.ch : undefined);
@@ -1948,6 +1975,7 @@ export class Sim {
       }
     }
     if (this.visit) this.applyVisitLight(now);
+    this.iris.fastForward(now); // Fork (Iris): de volta ao balcão
   }
 
   private finishStep(ch: Character, s: Step, now: number): void {

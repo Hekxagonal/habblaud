@@ -47,8 +47,12 @@ import { SceneSwitch, type CitySceneHost } from './world/scene-switch';
 import { worldSource } from '../net/world';
 import { FreeArea } from './viewport';
 import { tr } from '../../../shared/i18n';
-// Fork (Iris): o painel da Iris e o botão dela na barra do topo (client/src/iris/ui/panel.ts).
-import { IrisPanel } from '../iris/ui/panel';
+// Fork (Iris): o botão da Iris na barra do topo (client/src/iris/ui/panel.ts) e o perfil dela na gaveta (iris/bus.ts).
+import { IrisButton } from '../iris/ui/panel';
+import { closeIrisPanel, isIrisPanelOpen, onIrisPanelChange, setIrisToaster } from '../iris/bus';
+// Fork (Iris): o Avatar 3D ao lado do perfil dela (client/src/iris/avatar3d/panel.ts), que conta na área livre.
+import { IrisAvatarPanel } from '../iris/avatar3d/panel';
+import { isAvatar3dDocked, onAvatar3dChange } from '../iris/avatar3d/bus';
 
 /** Relógio dos tempos relativos ("há 5 s"). */
 const CLOCK_MS = 5_000;
@@ -238,6 +242,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   drawer = new Drawer(ctx, terminal, pty);
   const feed = new FeedPanel(ctx);
   const toasts = new Toasts(ctx);
+  setIrisToaster((n) => toasts.push(n)); // Fork (Iris)
   const updateToaster = new UpdateToaster(ctx, (n) => toasts.push(n));
   // Habblaud World (em desenvolvimento): a janela própria (botão na barra do topo) e os popups de lançamento, só com
   // meta.world ligado. As Configurações só recebem dela a dica do tema em Aparência.
@@ -277,8 +282,9 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   help = new HelpDialog();
   const day = new DayLauncher(ctx, (el) => root.append(el));
   topbar.addPanelButton(day.button);
-  const iris = new IrisPanel(ctx); // Fork (Iris)
+  const iris = new IrisButton(ctx); // Fork (Iris)
   topbar.addPanelButton(iris.button);
+  const irisAvatar = new IrisAvatarPanel(ctx); // Fork (Iris)
   // Botão direito numa sala (lista lateral ou escritório): renomear.
   const renamer = new RoomRenamer(ctx);
   ctx.renameRoom = (id, at) => renamer.open(id, at);
@@ -292,19 +298,31 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const scrim = h('div', { class: 'ui-scrim', attrs: { 'aria-hidden': 'true' }, on: { click: () => ctx.togglePanel('sidebar', false) } });
 
   root.classList.add('ui-root');
-  root.append(timelapse.vignette, topbar.el, sidebar.el, scrim, feed.el, drawer.el, terminal.el, pty.el, timelapse.el, timelapse.badge, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, help.el, renamer.el, live, splash.el);
-  area = new FreeArea(world, { root, topbar: topbar.el, sidebar: sidebar.el, drawer: drawer.el, feed: feed.el }, () => ({
+  // Fork (Iris): irisAvatar.el (o Avatar 3D) logo depois da gaveta, pela ordem do Tab
+  root.append(timelapse.vignette, topbar.el, sidebar.el, scrim, feed.el, drawer.el, irisAvatar.el, terminal.el, pty.el, timelapse.el, timelapse.badge, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, help.el, renamer.el, live, splash.el);
+  area = new FreeArea(world, { root, topbar: topbar.el, sidebar: sidebar.el, drawer: drawer.el, feed: feed.el, drawerSide: irisAvatar.el }, () => ({
     sidebar: panels.sidebar,
     feed: panels.feed,
-    drawer: selection !== null && !drawer.floating,
+    drawer: (selection !== null || isIrisPanelOpen()) && !drawer.floating, // Fork (Iris): o perfil dela também ocupa a gaveta
     narrow: ctx.isNarrow(),
+    drawerSide: isAvatar3dDocked(), // Fork (Iris)
   }));
   drawer.onLayoutChange = () => applyLayout();
+  // Fork (Iris): abrir o perfil da Iris tira a seleção (a gaveta passa a mostrá-la) e refaz o layout
+  onIrisPanelChange((open) => {
+    if (open && selection) ctx.select(null);
+    applyLayout();
+    invalidate();
+  });
+  // Fork (Iris): o Avatar 3D abriu ou fechou (a área livre muda)
+  onAvatar3dChange(() => {
+    applyLayout();
+    invalidate();
+  });
 
   const components: UiComponent[] = [topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, updateToaster, worldDialog, popups, worldChip];
   if (scene) components.push(scene);
-  root.append(iris.el);
-  components.push(iris);
+  components.push(iris, irisAvatar); // Fork (Iris)
   root.append(worldSocial.el);
   components.push(worldSocial);
 
@@ -340,7 +358,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   function applyLayout(opts: { refocus?: boolean } = {}): void {
     root.classList.toggle('has-sidebar', panels.sidebar);
     root.classList.toggle('has-feed', panels.feed);
-    root.classList.toggle('has-drawer', selection !== null && !drawer.floating);
+    root.classList.toggle('has-drawer', (selection !== null || isIrisPanelOpen()) && !drawer.floating); // Fork (Iris)
     root.classList.toggle('is-narrow', ctx.isNarrow());
     area.sync(opts);
   }
@@ -357,6 +375,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   world.onSelect((sel) => {
     const prev = selection;
     selection = sel;
+    if (sel) closeIrisPanel(); // Fork (Iris): escolher um agente ou sala tira a Iris da gaveta
     // Clique no canvas (ou agente que saiu): a gaveta espera a janela do duplo clique antes de mexer na câmera.
     if (!uiSelecting) area.selectionChangedExternally(prev, sel);
     applyLayout(uiSelecting ? { refocus: false } : {});
@@ -411,6 +430,9 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
         e.preventDefault();
       } else if (selection) {
         ctx.select(null);
+        e.preventDefault();
+      } else if (isIrisPanelOpen()) {
+        closeIrisPanel(); // Fork (Iris)
         e.preventDefault();
       }
       return;

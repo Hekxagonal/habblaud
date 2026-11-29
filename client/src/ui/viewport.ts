@@ -52,6 +52,8 @@ export interface PanelFlags {
   drawer: boolean;
   /** Tela estreita: a barra lateral vira gaveta sobreposta (com fundo escuro) e não conta como área coberta. */
   narrow: boolean;
+  /** Fork (Iris): o Avatar 3D aberto ao lado da gaveta (client/src/iris/avatar3d/panel.ts). */
+  drawerSide?: boolean;
 }
 
 function shrinkPair(a: number, b: number, total: number): [number, number] {
@@ -89,6 +91,8 @@ export interface FreeAreaPanels {
   sidebar: HTMLElement;
   drawer: HTMLElement;
   feed: HTMLElement;
+  /** Fork (Iris): painel colado à esquerda da gaveta (o Avatar 3D), que conta como parte dela. */
+  drawerSide?: HTMLElement;
 }
 
 /** `follow: 'option'` segue a opção "seguir selecionado" do momento; `true` = duplo clique (sempre segue). */
@@ -145,6 +149,7 @@ export class FreeArea {
       ro.observe(this.probeGap);
       ro.observe(panels.sidebar);
       ro.observe(panels.drawer);
+      if (panels.drawerSide) ro.observe(panels.drawerSide); // Fork (Iris)
     }
     this.watchCanvas();
   }
@@ -179,7 +184,11 @@ export class FreeArea {
     }
     const f = this.flags();
     const g = this.measure();
-    const insets = computeInsets(g, { ...f, drawer: f.drawer && !this.guarding });
+    // Fork (Iris): o Avatar 3D ao lado da gaveta empurra a borda dela para a esquerda (com a gaveta solta, ele fica
+    // sozinho na borda direita). Na folha de baixo ele é sobreposição e não conta.
+    const side = f.drawerSide && !g.drawerSheet ? this.panels.drawerSide : undefined;
+    if (side) g.drawerLeft = f.drawer ? Math.min(g.drawerLeft, side.offsetLeft) : side.offsetLeft;
+    const insets = computeInsets(g, { ...f, drawer: (f.drawer || !!side) && !this.guarding });
     this.placeToasts(insets, g);
     if (sameInsets(this.applied, insets)) return;
     this.applied = insets;

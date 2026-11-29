@@ -63,6 +63,8 @@ export interface IrisLine {
   level?: IrisLevel;
   /** Fala da Iris que responde a uma mensagem do escritório (id da mensagem). */
   replyTo?: string;
+  /** Mensagem do escritório: em qual conversa dela entrou. */
+  mode?: IrisMode;
   /** Mensagem do escritório: 'sent' até a resposta chegar; 'failed' se a Iris não a recebeu. */
   delivery?: 'sent' | 'answered' | 'failed';
   /** Motivo da falha de entrega. */
@@ -80,9 +82,118 @@ export interface IrisStatePush {
   workflowUrl?: string;
   /** Para onde o Habblaud entrega as mensagens escritas no escritório (sempre no próprio computador). */
   callback?: { url: string; token: string };
+  /** O que ela está fazendo agora (pensando, respondendo, usando uma ferramenta...). */
+  activity?: IrisActivity;
+  /** Números de hoje e do consumo da API. */
+  stats?: IrisStats;
+  /** As duas conversas dela (as últimas mensagens de cada sessão). */
+  chat?: Partial<Record<IrisMode, IrisChatMessage[]>>;
+  /** A sessão em que ela está agora (onde um pedido falado cai). */
+  mode?: IrisMode;
+  /** Sessões do Claude Code que ela abriu (criar_sessao_claude). */
+  spawned?: IrisSpawned[];
+  /** O que ela fez, do mais antigo para o mais recente (pedidos, ferramentas, respostas, avisos). */
+  timeline?: IrisTimelineItem[];
+  /** Sobe a cada emoção pedida (a mesma emoção pode tocar de novo no Avatar 3D). */
+  emotionSeq?: number;
+  /** O modelo 3D que ela veste: muda a versão quando ele muda (o Avatar 3D recarrega). */
+  avatar?: { version: string };
+}
+
+/** GET /api/iris/avatar: o modelo 3D dela (os arquivos vêm de /api/iris/avatar/model e /api/iris/avatar/clip/<nome>). */
+export interface IrisAvatarMeta {
+  version: string;
+  format: 'vrm' | 'glb';
+  name: string;
+  /** Clipes extras do modelo (ex.: idle_flying), pelo nome. */
+  clips: string[];
+  hologram: boolean;
+  hologramOpacity: number;
+  breeze: number;
+}
+
+/** As duas sessões de conversa da Iris. */
+export type IrisMode = 'work' | 'casual';
+export const IRIS_MODES: readonly IrisMode[] = ['work', 'casual'];
+
+export interface IrisActivity {
+  icon: string;
+  text: string;
+  /** Epoch ms do começo da atividade. */
+  since: number;
+  /** Quem pediu (ex.: "você", "o celular", o nome de um agente, "por conta própria"). */
+  by?: string;
+}
+
+export interface IrisStats {
+  /** Hoje (dia local do computador da Iris). */
+  toolCallsToday: number;
+  tokensInToday: number;
+  tokensOutToday: number;
+  agentsSpawnedToday: number;
+  callsToday: number;
+  /** Epoch ms da primeira atividade de hoje (ausente se ainda não fez nada hoje). */
+  firstActivityToday?: number;
+  /** Consumo da API em US$. */
+  costTodayUsd: number;
+  costMonthUsd: number;
+  /** Orçamento diário (0 = sem limite) e quanto ainda sobra dele hoje. */
+  dailyBudgetUsd: number;
+  remainingTodayUsd?: number;
+}
+
+export interface IrisChatMessage {
+  id: string;
+  role: 'user' | 'iris';
+  text: string;
+  at: number;
+  /** Aviso dela (tarefa, lembrete), não resposta a um pedido. */
+  notice?: boolean;
+  /** De onde veio o pedido: 'mobile', 'office' ou o nome de um agente. */
+  origin?: string;
+  error?: string;
+}
+
+export interface IrisSpawned {
+  id: string;
+  name: string;
+  folder: string;
+  /** Ref do card do My Workflow, se a sessão foi aberta para um card. */
+  card?: string;
+  at: number;
+  ok: boolean;
+  /** Motivo, quando não abriu. */
+  error?: string;
+}
+
+export interface IrisTimelineItem {
+  at: number;
+  icon: string;
+  text: string;
+  kind: 'request' | 'tool' | 'reply' | 'notice' | 'spawn' | 'error';
+}
+
+/** O perfil completo (GET /api/iris/profile): o que é pesado demais para ir em todo snapshot. */
+export interface IrisProfile {
+  chat: Record<IrisMode, IrisChatMessage[]>;
+  mode: IrisMode;
+  spawned: IrisSpawned[];
+  timeline: IrisTimelineItem[];
+  /** Igual a IrisInfo.profileRev quando o perfil foi lido. */
+  rev: number;
 }
 
 /** O que a Iris manda em POST /api/iris/say. */
+/** O que a página manda em POST /api/iris/messages. */
+export interface IrisMessagePush {
+  text: string;
+  /** Em qual das conversas dela a mensagem entra (padrão: trabalho). */
+  mode?: IrisMode;
+}
+
+/** O que o Habblaud entrega no callback da Iris. */
+export type IrisDelivery = { kind: 'message'; id: string; text: string; mode: IrisMode } | { kind: 'open-chat'; mode: IrisMode };
+
 export interface IrisSayPush {
   id?: string;
   text: string;
@@ -105,6 +216,16 @@ export interface IrisInfo {
   workflowUrl?: string;
   /** Epoch ms do último estado recebido. */
   lastSeenAt: number;
+  activity?: IrisActivity;
+  stats?: IrisStats;
+  mode: IrisMode;
+  /** Muda quando o perfil (chat, sessões abertas, linha do tempo) muda: a página relê GET /api/iris/profile. */
+  profileRev: number;
+  /** Contagens do perfil, para o resumo sem buscá-lo. */
+  spawnedCount: number;
+  emotionSeq: number;
+  /** Versão do modelo 3D (ausente: ela não informou um modelo). */
+  avatarVersion?: string;
 }
 
 /** Tarefa ainda aberta (o selo some quando ela termina e o usuário já viu). */

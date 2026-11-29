@@ -63,6 +63,9 @@ import { tr } from '../../../shared/i18n';
 // Fork (Iris): o card e a tarefa da Iris do agente (client/src/iris/ui/badge.ts).
 import { irisTaskFor } from '../../../shared/iris';
 import { IrisTaskBox } from '../iris/ui/badge';
+// Fork (Iris): o perfil da Iris abre nesta gaveta (client/src/iris/ui/profile.ts), sem ser uma seleção do mundo.
+import { closeIrisPanel, isIrisPanelOpen } from '../iris/bus';
+import { IrisProfileView } from '../iris/ui/profile';
 
 /** Itens da linha do tempo mostrados de início; "Mostrar mais" acrescenta outro tanto. */
 const TIMELINE_STEP = 15;
@@ -966,7 +969,8 @@ export class Drawer implements UiComponent {
   private body: HTMLElement;
   private agentView: AgentView;
   private roomView: RoomView;
-  private mode: 'agent' | 'room' | null = null;
+  private irisView: IrisProfileView; // Fork (Iris)
+  private mode: 'agent' | 'room' | 'iris' | null = null;
   private heading: HTMLElement;
   private movable: Movable;
   /** Avisado quando a gaveta é solta ou volta ao lugar (a área livre do escritório muda). */
@@ -979,8 +983,12 @@ export class Drawer implements UiComponent {
   ) {
     this.agentView = new AgentView(ctx, terminal, pty);
     this.roomView = new RoomView(ctx, pty);
+    this.irisView = new IrisProfileView(ctx); // Fork (Iris)
     this.heading = h('span', { class: 'ui-drawer__kind' });
-    const close = iconButton(ICONS.close, tr('Fechar detalhes (Esc)'), () => ctx.select(null));
+    const close = iconButton(ICONS.close, tr('Fechar detalhes (Esc)'), () => {
+      closeIrisPanel(); // Fork (Iris)
+      ctx.select(null);
+    });
     this.body = h('div', { class: 'ui-drawer__body' });
     const bar = h('div', { class: 'ui-drawer__bar' }, this.heading, close);
     this.el = h(
@@ -1009,12 +1017,15 @@ export class Drawer implements UiComponent {
 
   render(): void {
     const sel = this.ctx.selection();
-    const mode = sel?.type ?? null;
+    // Fork (Iris): sem seleção, a gaveta mostra a Iris quando o painel dela está aberto
+    const mode = sel?.type ?? (isIrisPanelOpen() ? 'iris' : null);
     if (mode !== this.mode) {
       // Gaveta fechada ou fora do agente: o editor fecha, e ao reabrir começa do estado atual do agente.
       if (this.mode === 'agent') this.agentView.character.close();
+      if (this.mode === 'iris') this.irisView.close(); // Fork (Iris)
+      if (mode === 'iris') this.irisView.open(); // Fork (Iris)
       this.mode = mode;
-      this.body.replaceChildren(...(mode === 'agent' ? [this.agentView.el] : mode === 'room' ? [this.roomView.el] : []));
+      this.body.replaceChildren(...(mode === 'agent' ? [this.agentView.el] : mode === 'room' ? [this.roomView.el] : mode === 'iris' ? [this.irisView.el] : []));
       this.body.scrollTop = 0;
       this.el.classList.toggle('is-open', mode !== null);
       setAttr(this.el, 'aria-hidden', mode ? 'false' : 'true');
@@ -1030,6 +1041,10 @@ export class Drawer implements UiComponent {
       this.roomView.open(sel.id);
       setText(this.heading, tr('Sala'));
       this.roomView.render();
+    } else if (mode === 'iris') {
+      // Fork (Iris)
+      setText(this.heading, tr('Assistente'));
+      this.irisView.render();
     }
   }
 }

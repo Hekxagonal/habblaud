@@ -24,7 +24,7 @@ function task(id: string, extra: Partial<IrisTask> = {}): IrisTask {
 }
 
 function iris(extra: Partial<IrisInfo> = {}): IrisInfo {
-  return { online: true, name: 'Iris', mood: 'idle', emotion: 'neutral', canChat: true, tasks: [], lines: [], lastSeenAt: 1_000, ...extra };
+  return { online: true, name: 'Iris', mood: 'idle', emotion: 'neutral', canChat: true, tasks: [], lines: [], lastSeenAt: 1_000, mode: 'work', profileRev: 0, spawnedCount: 0, emotionSeq: 0, ...extra };
 }
 
 describe('IrisLineTracker', () => {

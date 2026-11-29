@@ -5,7 +5,11 @@
 //   DELETE /api/iris/state      (Iris)    a Iris fechou            -> {ok}
 //   POST   /api/iris/say        (Iris)    IrisSayPush              -> 201 IrisLine
 //   POST   /api/iris/messages   (página)  {text}                   -> 202 IrisLine (entregue ao callback da Iris)
+//   POST   /api/iris/open-chat  (página)  {mode}                   -> {ok, mode} (a Iris abre a janela de chat)
 //   GET    /api/iris            (todos)   IrisInfo | {online:false}
+//   GET    /api/iris/profile    (todos)   IrisProfile (conversas, sessões abertas, linha do tempo) | 404
+//   GET    /api/iris/avatar     (todos)   IrisAvatarMeta (repassado da Iris)
+//   GET    /api/iris/avatar/model e /api/iris/avatar/clip/<nome>   os arquivos GLB/VRM (repassados, com etag)
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, readJson, sendJson } from '../http/app';
 import { IrisError, type IrisBridge } from './bridge';
@@ -25,6 +29,48 @@ export function createIrisRoutes(bridge: IrisBridge): (req: IncomingMessage, res
     if (path === '/api/iris') {
       if (method !== 'GET') return only(res, 'GET');
       return sendJson(res, 200, bridge.info() ?? { online: false });
+    }
+    if (path === '/api/iris/profile') {
+      if (method !== 'GET') return only(res, 'GET');
+      const profile = bridge.profile();
+      return profile ? sendJson(res, 200, profile) : sendJson(res, 404, { error: 'a Iris ainda não ligou' });
+    }
+    if (path === '/api/iris/avatar' || path.startsWith('/api/iris/avatar/')) {
+      if (method !== 'GET') return only(res, 'GET');
+      const tag = req.headers['if-none-match'];
+      bridge
+        .avatar(path.slice('/api/iris/avatar'.length), typeof tag === 'string' ? tag : undefined)
+        .then((r) => {
+          if (r.status === 304) {
+            res.writeHead(304, r.etag ? { ETag: r.etag } : {});
+            return res.end();
+          }
+          if (/json/.test(r.type)) {
+            // A Iris responde {ok, ...}: tira o `ok` e devolve o resto (ou o erro dela com o mesmo status).
+            const body = JSON.parse(r.body.toString('utf8')) as Record<string, unknown>;
+            const { ok: _ok, ...rest } = body;
+            return sendJson(res, r.status, r.status === 200 ? rest : { error: body.error ?? 'erro na Iris' });
+          }
+          res.writeHead(r.status, {
+            'Content-Type': r.type,
+            'Content-Length': r.body.length,
+            'Cache-Control': 'no-cache',
+            'X-Content-Type-Options': 'nosniff',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+            ...(r.etag ? { ETag: r.etag } : {}),
+          });
+          res.end(r.body);
+        })
+        .catch((err) => fail(res, err));
+      return;
+    }
+    if (path === '/api/iris/open-chat') {
+      if (method !== 'POST') return only(res, 'POST');
+      readJson(req)
+        .then((body) => bridge.openChat(body))
+        .then((r) => sendJson(res, 200, r))
+        .catch((err) => fail(res, err));
+      return;
     }
     if (path === '/api/iris/state') {
       if (method === 'DELETE') {

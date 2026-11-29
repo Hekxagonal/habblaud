@@ -45,7 +45,7 @@ describe('IrisBridge', () => {
     const { bridge, deliver } = make();
     bridge.setState({ protocol: 1, callback: cb });
     const asked = await bridge.message({ text: ' oi Iris ' });
-    expect(deliver).toHaveBeenCalledWith(cb, { id: asked.id, text: 'oi Iris' });
+    expect(deliver).toHaveBeenCalledWith(cb, { kind: 'message', id: asked.id, text: 'oi Iris', mode: 'work' });
     expect(asked.delivery).toBe('sent');
     bridge.say({ id: 'r1', text: 'Oi!', emotion: 'joy', replyTo: asked.id });
     bridge.say({ id: 'r1', text: 'Oi de novo' });
@@ -108,6 +108,10 @@ describe('ligação com os agentes', () => {
     canChat: true,
     lastSeenAt: 0,
     lines: [],
+    mode: 'work',
+    profileRev: 0,
+    spawnedCount: 0,
+    emotionSeq: 0,
     tasks: [
       { id: 'velha', title: 'Velha', status: 'done', sessionId: 's1', updatedAt: 1, card: { id: 'c0', ref: 'L-1', title: 'antigo' } },
       { id: 'nova', title: 'Nova', status: 'working', sessionId: 's1', cwd: 'C:\\repos\\app', updatedAt: 2, card: { id: 'c1', ref: 'L-2', title: 'novo' } },
@@ -124,5 +128,63 @@ describe('ligação com os agentes', () => {
     expect(irisTaskFor(iris, { sessionId: 's9', roomId: 'c:/Repos/Outro', kind: 'main' })?.id).toBe('sem-sessao');
     expect(irisRoomCards(iris, 'C:/repos/app').map((c) => c.ref)).toEqual(['L-2']);
     expect(normPath('/home/eu/App/')).toBe('/home/eu/App');
+  });
+});
+
+describe('perfil da Iris', () => {
+  it('guarda atividade, números, conversas, sessões e linha do tempo; profileRev só sobe quando o perfil muda', async () => {
+    const { bridge, deliver } = make();
+    bridge.setState({
+      protocol: 1,
+      callback: cb,
+      mode: 'casual',
+      activity: { icon: '🔧', text: 'Olhando os cards', since: 5, by: 'você' },
+      stats: { toolCallsToday: 3, tokensInToday: 1200, tokensOutToday: 300, agentsSpawnedToday: 1, callsToday: 2, costTodayUsd: 0.12, costMonthUsd: 4.5, dailyBudgetUsd: 2, remainingTodayUsd: 1.88, firstActivityToday: '2026-11-28T08:00:00Z' },
+      chat: { work: [{ id: 'm1', role: 'user', text: 'oi', at: 1 }, { id: 'x', role: 'robô', text: 'x' }], casual: [{ id: 'm2', role: 'iris', text: 'olá', at: 2, notice: true }] },
+      spawned: [{ id: 'abc', name: 'Iris: teste', folder: 'C:/x', at: 3, ok: true, card: 'L-1' }],
+      timeline: [{ at: 4, icon: '💬', text: 'Pedido seu', kind: 'request' }, { at: 5, text: 'sem tipo' }],
+    });
+    const info = bridge.info()!;
+    expect(info).toMatchObject({ mode: 'casual', spawnedCount: 1, activity: { text: 'Olhando os cards', by: 'você' }, stats: { toolCallsToday: 3, remainingTodayUsd: 1.88 } });
+    expect(info.stats?.firstActivityToday).toBe(Date.parse('2026-11-28T08:00:00Z'));
+    const rev = info.profileRev;
+    const p = bridge.profile()!;
+    expect(p.chat.work.map((m) => m.id)).toEqual(['m1']);
+    expect(p.chat.casual[0]).toMatchObject({ role: 'iris', notice: true });
+    expect(p.timeline).toHaveLength(1);
+    bridge.setState({ protocol: 1, activity: { icon: '💤', text: 'À toa', since: 9 } });
+    expect(bridge.info()!.profileRev).toBe(rev);
+    bridge.setState({ protocol: 1, timeline: [] });
+    expect(bridge.info()!.profileRev).toBe(rev + 1);
+    await bridge.message({ text: 'na casual', mode: 'casual' });
+    expect(deliver).toHaveBeenLastCalledWith(cb, expect.objectContaining({ kind: 'message', mode: 'casual' }));
+    await bridge.openChat({ mode: 'work' });
+    expect(deliver).toHaveBeenLastCalledWith(cb, { kind: 'open-chat', mode: 'work' });
+  });
+
+  it('abrir o chat sem a Iris conectada é recusado', async () => {
+    const { bridge } = make();
+    await expect(bridge.openChat({})).rejects.toThrow(/não está conectada/);
+  });
+});
+
+describe('modelo 3D da Iris', () => {
+  it('repassa os arquivos da Iris com o token e o etag; recusa rota estranha e Iris fora do ar', async () => {
+    const calls: [string, Record<string, string>][] = [];
+    const fetchAvatar = vi.fn(async (url: string, headers: Record<string, string>) => {
+      calls.push([url, headers]);
+      return { status: 200, type: 'model/gltf-binary', body: Buffer.from('glb'), etag: '"1-2"' };
+    });
+    const bridge = new IrisBridge({ onChange: () => {}, deliver: vi.fn(async () => {}), fetchAvatar });
+    await expect(bridge.avatar('/model')).rejects.toThrow(/não está conectada/);
+    bridge.setState({ protocol: 1, callback: cb, emotionSeq: 7, avatar: { version: 'azure.vrm:10:20' } });
+    expect(bridge.info()).toMatchObject({ emotionSeq: 7, avatarVersion: 'azure.vrm:10:20' });
+    const r = await bridge.avatar('/model', '"0-0"');
+    expect(r).toMatchObject({ status: 200, etag: '"1-2"' });
+    expect(calls[0]).toEqual(['http://127.0.0.1:47803/avatar/model', { Authorization: 'Bearer t0k', 'If-None-Match': '"0-0"' }]);
+    await bridge.avatar('/clip/idle_flying');
+    expect(calls[1][0]).toBe('http://127.0.0.1:47803/avatar/clip/idle_flying');
+    await expect(bridge.avatar('/../task')).rejects.toThrow(/rota desconhecida/);
+    await expect(bridge.avatar('/clip/../../x')).rejects.toThrow(/rota desconhecida/);
   });
 });

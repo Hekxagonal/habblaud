@@ -10,7 +10,24 @@ O que aparece no escritório:
   estado da tarefa, na barra lateral e nos detalhes, com o link do card.
 - **Card na sala:** a placa da sala mostra os cards abertos daquela pasta.
 - **A Iris na recepção:** a Iris fica atrás do balcão da recepção. O que ela diz (avisos de tarefa, lembretes, respostas)
-  aparece como balão. Clicar nela abre o painel com a conversa, onde dá para escrever para ela.
+  aparece como balão. A etiqueta do nome dela tem o ícone do app (a íris roxa) no lugar do selo da conta.
+- **O perfil da Iris:** clicar nela (no escritório, na primeira entrada da barra lateral ou no botão da barra do topo)
+  abre o perfil dela na gaveta da direita, como a de um agente: o que ela está fazendo agora, as tarefas abertas, a
+  conversa de cada sessão (Trabalho ou Casual, com a caixa para escrever para ela e o botão "Abrir chat", que abre a
+  janela de chat dela no PC), a vida social (personalidade, amizades, rodas recentes e onde ela está), os agentes que
+  ela disparou, a linha do tempo e os números de hoje e do consumo da API. O perfil vem de `GET /api/iris/profile`,
+  relido quando o `profileRev` do snapshot muda. Fora do ar, o painel fica só para leitura. Código em
+  `client/src/iris/ui/profile.ts` (DOM) e `client/src/iris/profile.ts` (regras puras).
+- **O Avatar 3D:** junto com o perfil abre, à esquerda da gaveta, o modal "Avatar 3D" com o modelo 3D que ela veste no
+  desktop (o mesmo arquivo VRM/GLB, os clipes, a holografia e os pontinhos de "pensando"). Ela segue o humor (ouvindo,
+  pensando, falando, com a boca e a cabeça imitando a fala), toca a emoção quando o `emotionSeq` do snapshot sobe e olha
+  para o mouse; arrastar gira a câmera e a roda aproxima. O X fecha só o 3D e o botão de cubo no cabeçalho do perfil
+  reabre (a escolha fica no navegador, em `habblaud:iris-avatar3d`); na tela estreita ele só abre pelo botão. Os arquivos
+  vêm de `GET /api/iris/avatar`, `/avatar/model` e `/avatar/clip/<nome>` (o servidor repassa da Iris), ficam na Cache
+  API pela versão e são revalidados por ETag; fora do ar, ela aparece parada e apagada a partir da cópia guardada. O
+  three e o three-vrm só carregam quando o modal abre (um pedaço separado do bundle). O código 3D da Iris está copiado,
+  sem mudar a lógica, em `client/src/iris/avatar3d/vendor/` (de `assistent-iris/src/renderer/avatar/` e
+  `renderer/common/modelStage.ts`); o resto em `client/src/iris/avatar3d/`.
 
 E na Iris:
 

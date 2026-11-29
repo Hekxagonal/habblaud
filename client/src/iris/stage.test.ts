@@ -50,7 +50,7 @@ function snap(iris?: IrisInfo, rev = 1): OfficeSnapshot {
 }
 
 function iris(extra: Partial<IrisInfo> = {}): IrisInfo {
-  return { online: true, name: 'Iris', mood: 'idle', emotion: 'neutral', canChat: true, tasks: [], lines: [], lastSeenAt: T0, ...extra };
+  return { online: true, name: 'Iris', mood: 'idle', emotion: 'neutral', canChat: true, tasks: [], lines: [], lastSeenAt: T0, mode: 'work', profileRev: 0, spawnedCount: 0, emotionSeq: 0, ...extra };
 }
 
 const say = (id: string, text = `fala ${id}`, extra: Partial<IrisLine> = {}): IrisLine => ({ id, from: 'iris', text, at: T0, ...extra });
@@ -132,5 +132,17 @@ describe('Iris no balcão', () => {
     sim.applySnapshot(snap(iris({ mood: 'idle' }), 2), T0 + 100);
     sim.update(1 / 30, T0 + 2_000);
     expect(ch.sayUntil).toBeLessThan(T0 + 2_000);
+  });
+
+  it('diz ao painel onde ela está (no balcão, pensando) e some fora do ar', () => {
+    const sim = newSim();
+    sim.applySnapshot(snap(iris()), T0);
+    sim.update(1 / 30, T0 + 33);
+    expect(sim.iris.social()).toEqual({ where: { kind: 'desk' }, rounds: [] });
+    sim.applySnapshot(snap(iris({ mood: 'thinking' }), 2), T0 + 100);
+    sim.update(1 / 30, T0 + 133);
+    expect(sim.iris.social()?.where).toEqual({ kind: 'thinking' });
+    sim.applySnapshot(snap(iris({ online: false }), 3), T0 + 200);
+    expect(sim.iris.social()).toBeNull();
   });
 });
