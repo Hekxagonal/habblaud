@@ -5,6 +5,40 @@ estão fazendo: servidor Node sem dependências de runtime (`server/`), página 
 (`shared/`). Todo texto visível passa por `tr('texto em PT')`, com as traduções em `shared/locales/` (`npm run
 i18n:check`), e toda mudança visível entra em "Não lançado" no `CHANGELOG.md`. O resto está no `CONTRIBUTING.md`.
 
+## ESTE REPOSITÓRIO É UM FORK — o Habblaud com a Iris
+
+Este é o fork [Hekxagonal/habblaud](https://github.com/Hekxagonal/habblaud) do Habblaud original
+([marmottajr/habblaud](https://github.com/marmottajr/habblaud), remoto `upstream`), feito para integrar a **Iris**, a
+assistente de desktop do repositório `assistent-iris`. O que a integração faz e o protocolo estão em
+[`docs/iris.md`](docs/iris.md). Regras para qualquer agente que trabalhe aqui:
+
+**Branches**
+- `main` é um espelho do `upstream/main`: nunca receba commits do fork. Para atualizá-la:
+  `git fetch upstream` e depois `git merge --ff-only upstream/main` na `main`.
+- `iris` tem a integração com a Iris (e só ela). Para trazer as novidades do original:
+  `git merge upstream/main` no `iris`.
+- **Funcionalidade que não é da Iris** (uma sala nova, um móvel, uma correção, um recurso do escritório) **não entra no
+  `iris`**. Ela é feita num branch próprio criado a partir do `upstream/main`: `git switch -c feat/<nome> upstream/main`.
+  Esse branch não pode ter código, import nem texto da Iris; é dele que sai um pull request para o original. Para usar
+  a funcionalidade junto com a Iris, faça o merge desse branch no `iris` depois.
+- Se o pedido misturar as duas coisas, separe: a parte geral no branch `feat/<nome>`, a parte da Iris no `iris`. Se
+  algo geral já foi feito no `iris`, leve-o para um branch `feat/<nome>` (cherry-pick) antes de propor ao original.
+- Antes de abrir um pull request para o original, confira que nada da Iris vai junto:
+  `git diff --stat upstream/main...HEAD | grep -i iris` e
+  `git diff upstream/main...HEAD | grep '^+' | grep -i iris` não podem achar nada (os dois têm que sair vazios).
+
+**Manter o app original consistente**
+- Sem a Iris ligada (ou com `HABBLAUD_IRIS=0`), o Habblaud tem que funcionar exatamente como o original: nada quebra,
+  nada some, nada aparece a mais.
+- O código da Iris fica nas pastas dela: `client/src/iris/`, `server/iris/`, `shared/iris.ts`, `shared/locales/iris/` e
+  `docs/iris.md`. Nos arquivos originais, só pontos de ligação curtos, marcados com o comentário `Fork (Iris)`, para o
+  `git merge upstream/main` continuar simples.
+- Os testes do original continuam passando (no Windows, alguns já falham no original; não crie falhas novas), assim
+  como `npm run typecheck`, `npm run i18n:check` e `npm run build`.
+- O que é da Iris é documentado em `docs/iris.md`, não no `CHANGELOG.md` do original. Nos branches `feat/<nome>`, siga
+  as regras do original, inclusive o `CHANGELOG.md`.
+- Nada da Iris vai para o Habblaud World, e `shared/world/` e `server/world/` não são tocados pela integração.
+
 ## AVISO — Habblaud World: dados verdadeiros
 
 O código em `shared/world/` e `server/world/` decide o que o Habblaud envia ao Habblaud World. Modificá-lo (ou qualquer
