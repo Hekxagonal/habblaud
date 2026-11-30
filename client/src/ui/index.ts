@@ -18,7 +18,8 @@ import { h } from './dom';
 import { Drawer } from './drawer';
 import { FeedPanel } from './feed';
 import { HelpDialog } from './help';
-import { HistoryPopover } from './history';
+import { HISTORY_URL, HistoryPopover } from './history';
+import type { RecentSessionsResponse } from '../../../shared/types';
 import { Deliveries } from './deliveries';
 import { HoverTip } from './hovertip';
 import { hasRunningShells } from './model';
@@ -221,13 +222,34 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const deliveries = new Deliveries(ctx, terminal);
   topbar.panelGroup.prepend(deliveries.button);
   // Links com ?agent= / ?delivery= (abrem o agente ou a entrega ao carregar).
+  // Fork (Iris): ?session=<sessionId> acha o agente pela sessão (a Iris conhece a sessão, não o "<conta>:<pid>"), e
+  // &terminal=1 abre também o terminal dele. Sessão que já não está no escritório: o terminal do histórico.
   const openLink = (url: URL) => {
-    const agent = url.searchParams.get('agent');
     const delivery = url.searchParams.get('delivery');
-    if (!agent && !delivery) return;
+    const session = url.searchParams.get('session');
+    const withTerminal = url.searchParams.get('terminal') === '1';
+    if (!url.searchParams.get('agent') && !delivery && !session) return;
+    const openSessionHistory = async (sessionId: string) => {
+      try {
+        const res = await fetch(HISTORY_URL, { headers: { Accept: 'application/json' } });
+        const found = ((await res.json()) as RecentSessionsResponse).sessions?.find((s) => s.sessionId === sessionId);
+        if (found) terminal.openSession(found);
+        else ctx.announce(tr('A sessão não está no escritório nem no histórico recente.'));
+      } catch {
+        ctx.announce(tr('A sessão não está no escritório nem no histórico recente.'));
+      }
+    };
     const go = () => {
-      if (delivery) void deliveries.openById(delivery);
-      else if (agent && ctx.agent(agent)) ctx.select({ type: 'agent', id: agent }, { focus: true });
+      if (delivery) return void deliveries.openById(delivery);
+      const agent =
+        url.searchParams.get('agent') ??
+        store.snapshot?.agents.find((a) => a.kind === 'main' && a.sessionId === session)?.id ??
+        null;
+      if (agent && ctx.agent(agent)) {
+        ctx.select({ type: 'agent', id: agent }, { focus: true });
+        if (withTerminal && router.available && router.openAgentId !== agent) router.open(agent);
+      } else if (session && withTerminal) void openSessionHistory(session);
+      else if (session) ctx.announce(tr('A sessão não está no escritório nem no histórico recente.'));
     };
     if (store.snapshot) go();
     else {

@@ -15,6 +15,9 @@ export const IRIS_ES: Readonly<Record<string, string>> = {
   "A Iris não está conectada ao escritório agora.": "Iris no está conectada a la oficina ahora.",
   "Só dá para conversar com a Iris pelo próprio computador.": "Solo se puede conversar con Iris desde este ordenador.",
 
+  // client/src/ui/index.ts (link ?session=)
+  "A sessão não está no escritório nem no histórico recente.": "La sesión no está en la oficina ni en el historial reciente.",
+
   // client/src/iris/stage.ts
   "Assistente": "Asistente",
 
