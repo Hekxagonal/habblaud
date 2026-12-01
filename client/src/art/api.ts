@@ -168,6 +168,7 @@ export type FurnitureKind =
   | 'sign' // 3 tiles. Placa com o nome da sala; rects.sign = área do texto (o render escreve o nome).
   | 'mirror' // 1 tile. Espelho (acima das pias do banheiro). (Aditivo) rects.glass = área refletora (o mundo pode desenhar o reflexo de quem está na frente).
   | 'shelf_wall' // 2 tiles. Prateleira de parede com objetos.
+  | 'blackboard' // 2 tiles. Quadro negro de bilhetes; state 0 = vazio, 1..3 = quantos papéis estão pregados (sempre nas mesmas posições, na ordem). rects.board = ardósia.
   // --- copa / café
   | 'counter' // 1x1 segmento de bancada (encostado na parede norte). variants: 'plain' | 'drawers'
   | 'counter_sink' // 1x1 bancada com pia.
@@ -189,7 +190,9 @@ export type FurnitureKind =
   | 'sink' // 1x1 pia com gabinete (encostada na parede norte; use 'mirror' na parede acima).
   // --- recepção
   | 'reception_desk' // 3x1 balcão de recepção.
-  | 'bench'; // 2x1 banco de espera (assento, olhando para baixo).
+  | 'bench' // 2x1 banco de espera (assento, olhando para baixo).
+  // --- academia
+  | 'bench_press'; // 2x2 supino: banco norte-sul com rack na cabeceira (norte) e barra com anilhas. variants: cor do estofado 'red' | 'black' | 'blue'
 
 export interface FurnitureDef {
   mount: 'floor' | 'wall';
@@ -245,6 +248,7 @@ export const FURNITURE: Readonly<Record<FurnitureKind, FurnitureDef>> = {
   sign: { mount: 'wall', footprint: { w: 3, h: 0 }, blocks: false },
   mirror: { mount: 'wall', footprint: { w: 1, h: 0 }, blocks: false },
   shelf_wall: { mount: 'wall', footprint: { w: 2, h: 0 }, blocks: false },
+  blackboard: { mount: 'wall', footprint: { w: 2, h: 0 }, blocks: false, states: 4 },
   counter: { mount: 'floor', footprint: { w: 1, h: 1 }, blocks: true, variants: ['plain', 'drawers'] },
   counter_sink: { mount: 'floor', footprint: { w: 1, h: 1 }, blocks: true },
   coffee_machine: { mount: 'floor', footprint: { w: 1, h: 1 }, blocks: true, states: 2 },
@@ -263,6 +267,7 @@ export const FURNITURE: Readonly<Record<FurnitureKind, FurnitureDef>> = {
   sink: { mount: 'floor', footprint: { w: 1, h: 1 }, blocks: true },
   reception_desk: { mount: 'floor', footprint: { w: 3, h: 1 }, blocks: true },
   bench: { mount: 'floor', footprint: { w: 2, h: 1 }, blocks: false, seat: true },
+  bench_press: { mount: 'floor', footprint: { w: 2, h: 2 }, blocks: true, variants: ['red', 'black', 'blue'] },
 };
 
 export type FloorKind =
