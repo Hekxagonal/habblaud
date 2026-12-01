@@ -2,7 +2,9 @@
 // vez e guardada em cache por quem chama (ver art/index.ts).
 import { FURNITURE, type FurnitureKind } from '../api';
 import { trim, type BufFurniture } from '../core/sprite';
+import { blackboard } from './blackboard';
 import * as C from './common';
+import * as G from './gym';
 import * as O from './office';
 import * as W from './wall';
 
@@ -89,6 +91,8 @@ function build(kind: FurnitureKind, variant: string | undefined, state: number, 
       return W.mirror();
     case 'shelf_wall':
       return W.shelfWall(seed);
+    case 'blackboard':
+      return blackboard(state);
     case 'counter':
       return C.counter(variant);
     case 'counter_sink':
@@ -125,6 +129,8 @@ function build(kind: FurnitureKind, variant: string | undefined, state: number, 
       return C.receptionDesk(seed);
     case 'bench':
       return C.bench();
+    case 'bench_press':
+      return G.benchPress(variant);
   }
 }
 
