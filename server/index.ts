@@ -9,7 +9,7 @@ import { AccountsService } from './accounts/service';
 import { isTruthy, loadConfig, messagesOffReason, terminalOffReason, worldSocketUrl } from './config';
 import { createApiHandler, sendJson } from './http/app';
 import { createRequestGuard, isLoopbackHost } from './http/guard';
-import { createRemoteGate, isRemoteRequest, loadSecret, RemoteSessions, startRemoteListener, type RemoteListener } from './http/remote';
+import { CA_PATH, createRemoteGate, isRemoteRequest, loadSecret, RemoteSessions, startRemoteListener, type RemoteListener } from './http/remote';
 import { Hub } from './http/sse';
 import { createStaticHandler } from './http/static';
 import { TerminalStreams } from './http/terminal';
@@ -60,6 +60,7 @@ import { BuildingUplink } from './world/uplink';
 import { WorldViewer } from './world/viewer';
 import { IrisBridge } from './iris/bridge';
 import { createIrisRoutes } from './iris/http';
+import { irisEntryPage } from './iris/phone-pass';
 import { setIrisActivities } from '../shared/iris-activity';
 
 const config = loadConfig();
@@ -454,6 +455,11 @@ if (config.remote) {
     sessions: new RemoteSessions(loadSecret(join(config.dataDir, 'remote-secret')), remote, Date.now, join(config.dataDir, 'remote-revoked.json')),
     secure: !!remote.tls,
     caFile: remote.tls?.caFile,
+    // Fork (Iris): com a ponte ligada e fora do Docker, quem entra pelo celular é quem a Iris liberou (server/iris/phone-pass.ts).
+    irisPass:
+      irisBridge && !config.inDocker
+        ? { allows: (req) => irisBridge.phonePasses.allows(req), page: (caDownload) => irisEntryPage({ caDownload, caPath: CA_PATH }) }
+        : undefined,
   });
   remoteListener = startRemoteListener(
     remote,

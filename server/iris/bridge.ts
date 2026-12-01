@@ -30,6 +30,7 @@ import { answerSummary, checkAnswers } from '../../shared/answers';
 import type { AskQuestion } from '../../shared/types';
 import { GITHUB_LIVE_MS } from '../model/office';
 import { IrisAskLog, type IrisAskSignal } from './asks';
+import { IrisPhonePasses } from './phone-pass';
 
 const EMOTIONS: readonly IrisEmotion[] = ['neutral', 'joy', 'surprise', 'worry', 'wave'];
 const MOODS: readonly IrisMood[] = ['idle', 'listening', 'thinking', 'speaking'];
@@ -258,10 +259,13 @@ export class IrisBridge {
   /** As perguntas dos agentes vistas ao vivo (a cena do escritório; asks.ts). */
   private readonly asks = new IrisAskLog();
   private readonly now: () => number;
+  /** Os celulares liberados por ela na porta remota (phone-pass.ts). */
+  readonly phonePasses: IrisPhonePasses;
   private readonly deliver: IrisDeliver;
 
   constructor(private readonly deps: IrisBridgeDeps) {
     this.now = deps.now ?? Date.now;
+    this.phonePasses = new IrisPhonePasses(this.now);
     this.deliver = deps.deliver ?? defaultDeliver;
   }
 
@@ -295,6 +299,7 @@ export class IrisBridge {
     if ('spawned' in r) this.spawned = list(r.spawned, MAX_SPAWNED, parseSpawned);
     if ('timeline' in r) this.timeline = list(r.timeline, MAX_TIMELINE, parseTimeline);
     if ('questions' in r) this.questions = list(r.questions, MAX_QUESTIONS, parseQuestion);
+    if ('phonePasses' in r) this.phonePasses.set(r.phonePasses);
     // O perfil só "muda" (e a página relê) quando o conteúdo muda de fato.
     const key = JSON.stringify([this.chat, this.mode, this.spawned, this.timeline]);
     if (key !== this.profileKey) {

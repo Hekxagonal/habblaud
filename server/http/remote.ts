@@ -396,6 +396,11 @@ export interface RemoteGateDeps {
   throttle?: LoginThrottle;
   /** Conferência da senha (injetável nos testes; padrão: scrypt). */
   verify?: (password: string, hash: PasswordHash) => Promise<boolean>;
+  /**
+   * Fork (Iris): a entrada liberada pela Iris (server/iris/phone-pass.ts). Presente, o IP liberado entra sem login, a
+   * tela de login vira o aviso `page` e o usuário e senha deixam de valer para entrar.
+   */
+  irisPass?: { allows(req: IncomingMessage): boolean; page(caDownload: boolean): string };
 }
 
 /**
@@ -409,7 +414,8 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
   return (req, res, url) => {
     const path = url.pathname;
     const method = req.method ?? 'GET';
-    const authed = deps.sessions.verify(readCookie(req.headers.cookie, COOKIE));
+    // Fork (Iris): o IP liberado pela Iris conta como login.
+    const authed = deps.sessions.verify(readCookie(req.headers.cookie, COOKIE)) || !!deps.irisPass?.allows(req);
 
     if (path === '/api/remote/login') {
       if (method !== 'POST') {
@@ -420,6 +426,12 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
         const wait = Math.max(1, throttle.retryAfter());
         sendJson(res, 429, { error: tr('Muitas tentativas. Tente de novo em {0} s.', [wait]) }, { 'Retry-After': String(wait) });
       };
+      // Fork (Iris): com a entrada pela Iris, usuário e senha não abrem a porta.
+      if (deps.irisPass) {
+        req.resume();
+        sendJson(res, 403, { error: tr('Entre pelo app da Iris: toque no ícone do escritório no topo do app.') });
+        return true;
+      }
       if (throttle.retryAfter() > 0) {
         req.resume();
         tooMany();
@@ -491,7 +503,7 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
       if (authed) {
         res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
         res.end();
-      } else sendHtml(res, loginPage({ caDownload: caAvailable() }));
+      } else sendHtml(res, deps.irisPass ? deps.irisPass.page(caAvailable()) : loginPage({ caDownload: caAvailable() })); // Fork (Iris): o aviso no lugar do login
       return true;
     }
 
@@ -507,7 +519,8 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
 
     req.resume();
     if (path === '/api' || path.startsWith('/api/')) {
-      sendJson(res, 401, { error: tr('faça login: abra o Habblaud por esta porta no navegador e entre com usuário e senha') });
+      // Fork (Iris): com a entrada pela Iris, o caminho é o app dela.
+      sendJson(res, 401, { error: deps.irisPass ? tr('Entre pelo app da Iris: toque no ícone do escritório no topo do app.') : tr('faça login: abra o Habblaud por esta porta no navegador e entre com usuário e senha') });
     } else {
       res.writeHead(302, { Location: '/login', 'Cache-Control': 'no-store' });
       res.end();

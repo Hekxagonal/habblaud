@@ -63,6 +63,14 @@ E na Iris:
   a entrega ao callback dela (`{kind: 'answer', id, answers}` ou `{kind: 'answer', id, decline: true}`); vale a
   primeira resposta entre o chat dela no PC, o celular e o escritório (a Iris devolve 409 para as outras). Respondida,
   a pergunta fica minimizada na conversa, com o que foi escolhido.
+- **Entrada pelo celular liberada pela Iris:** com a ponte ligada e fora do Docker, a porta do celular
+  (`npm run remote:setup`, `http/remote.ts`) deixa de usar usuário e senha. No app da Iris, o toque no ícone do
+  escritório pede à Iris que libere o IP daquele celular por 24 horas; ela manda os IPs liberados no estado
+  (`IrisStatePush.phonePasses`, `[{ip, until}]`) e o app abre o escritório no navegador. Um IP liberado e no prazo
+  entra direto; os outros veem, no lugar do login, um aviso para entrar pelo app da Iris, e `POST /api/remote/login`
+  responde 403. Só IPs de rede local valem, com prazo de no máximo 25 h (`server/iris/phone-pass.ts`). No Docker não
+  vale: lá toda conexão chega com o IP do gateway. O que a sessão remota pode fazer continua o do
+  `HABBLAUD_REMOTE_ALLOW`. A Iris sobe o Habblaud repassando só as linhas `HABBLAUD_REMOTE_*` do `.env` do fork.
 
 ## Protocolo (v1)
 
@@ -72,7 +80,7 @@ Tipos em [`shared/iris.ts`](../shared/iris.ts).
 
 | Quem | Rota | Corpo | Resposta |
 | --- | --- | --- | --- |
-| Iris | `PUT /api/iris/state` | `IrisStatePush`: `{protocol: 1, name, mood, emotion, tasks[], workflowUrl, callback: {url, token}}` | `{ok, protocol}` |
+| Iris | `PUT /api/iris/state` | `IrisStatePush`: `{protocol: 1, name, mood, emotion, tasks[], workflowUrl, callback: {url, token}, questions?, phonePasses?}` | `{ok, protocol}` |
 | Iris | `DELETE /api/iris/state` | — (a Iris fechou) | `{ok}` |
 | Iris | `POST /api/iris/say` | `IrisSayPush`: `{id?, text, emotion?, level?, replyTo?}` | `201 IrisLine` |
 | Iris | `GET /api/permissions/:id` e `POST /api/permissions/:id/decision` | as rotas do original (`PermissionDecision`), com o clique do usuário no chat da Iris ou no celular | `200`, ou `409`/`404` se outro lugar respondeu antes |

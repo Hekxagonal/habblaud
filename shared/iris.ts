@@ -102,6 +102,14 @@ export interface IrisStatePush {
   avatar?: { version: string };
   /** As perguntas dela ao usuário (pendentes e as respondidas há pouco). */
   questions?: IrisQuestion[];
+  /** Celulares que ela liberou na porta remota, pelo IP e até quando (server/iris/phone-pass.ts). */
+  phonePasses?: IrisPhonePass[];
+}
+
+/** Um celular liberado pela Iris na porta remota: entra sem login enquanto `until` (epoch ms) não passar. */
+export interface IrisPhonePass {
+  ip: string;
+  until: number;
 }
 
 /**

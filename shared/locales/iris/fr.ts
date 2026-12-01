@@ -181,4 +181,11 @@ export const IRIS_FR: Readonly<Record<string, string>> = {
   "Prefiro não responder": "Je préfère ne pas répondre",
   "A Iris está fora do ar: responda no chat dela no computador ou no celular.": "Iris est hors ligne : répondez dans son chat sur l'ordinateur ou sur le téléphone.",
   "A Iris não recebeu a resposta ({0}).": "Iris n'a pas reçu la réponse ({0}).",
+
+  // server/iris/phone-pass.ts e o aviso da porta remota (http/remote.ts)
+  "Habblaud · entre pelo app da Iris": "Habblaud · entrez par l'app d'Iris",
+  "Para abrir o escritório pelo celular, entre pelo app da Iris: toque no ícone do escritório (o prédio) no topo do app.": "Pour ouvrir le bureau sur le téléphone, passez par l'app d'Iris : touchez l'icône du bureau (l'immeuble) en haut de l'app.",
+  "O app libera este celular por 24 horas. Este aviso aparece quando a liberação venceu ou o celular mudou de endereço na rede.": "L'app autorise ce téléphone pendant 24 heures. Cet avis apparaît quand l'autorisation a expiré ou que le téléphone a changé d'adresse sur le réseau.",
+  "Já toquei no app: tentar de novo": "J'ai touché dans l'app : réessayer",
+  "Entre pelo app da Iris: toque no ícone do escritório no topo do app.": "Passez par l'app d'Iris : touchez l'icône du bureau en haut de l'app.",
 };
