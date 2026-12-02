@@ -192,7 +192,8 @@ export type FurnitureKind =
   | 'reception_desk' // 3x1 balcão de recepção.
   | 'bench' // 2x1 banco de espera (assento, olhando para baixo).
   // --- academia
-  | 'bench_press'; // 2x2 supino: banco norte-sul com rack na cabeceira (norte) e barra com anilhas. variants: cor do estofado 'red' | 'black' | 'blue'
+  | 'bench_press' // 2x2 supino: banco norte-sul com rack na cabeceira (norte) e barra com anilhas. variants: cor do estofado 'red' | 'black' | 'blue'
+  | 'blackboard_stand'; // 2x1 quadro negro de pé, sobre duas pernas de madeira (o mesmo quadro do 'blackboard', para salas sem parede livre). state 0 = vazio, 1..3 = papéis pregados. rects.board = ardósia.
 
 export interface FurnitureDef {
   mount: 'floor' | 'wall';
@@ -268,6 +269,7 @@ export const FURNITURE: Readonly<Record<FurnitureKind, FurnitureDef>> = {
   reception_desk: { mount: 'floor', footprint: { w: 3, h: 1 }, blocks: true },
   bench: { mount: 'floor', footprint: { w: 2, h: 1 }, blocks: false, seat: true },
   bench_press: { mount: 'floor', footprint: { w: 2, h: 2 }, blocks: true, variants: ['red', 'black', 'blue'] },
+  blackboard_stand: { mount: 'floor', footprint: { w: 2, h: 1 }, blocks: true, states: 4 },
 };
 
 export type FloorKind =

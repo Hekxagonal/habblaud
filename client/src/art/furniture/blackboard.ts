@@ -1,9 +1,10 @@
-// Quadro negro de parede (mount 'wall'), onde se pregam bilhetes. Coordenadas de desenho como em
-// wall.ts: x = 0 na borda esquerda do trecho, y = 0 na linha do rodapé.
+// Quadro negro onde se pregam bilhetes: de parede (`blackboard`, coordenadas como em wall.ts: x = 0 na borda esquerda
+// do trecho, y = 0 na linha do rodapé) e de pé, sobre duas pernas de madeira (`blackboard_stand`, coordenadas do
+// footprint). Os dois pintam o mesmo quadro (paintBoard).
 import { ramp } from '../core/color';
 import type { PixelBuf } from '../core/pixbuf';
-import { rectAt, wallSheet, type BufFurniture } from '../core/sprite';
-import { M } from './kit';
+import { floorSheet, rectAt, wallSheet, type BufFurniture } from '../core/sprite';
+import { M, contact } from './kit';
 
 /** Quantos papéis cabem no quadro (state 0 = vazio .. 3 = cheio). */
 export const BLACKBOARD_NOTES = 3;
@@ -65,15 +66,22 @@ function note(b: PixelBuf, n: Note): void {
   }
 }
 
-/** Quadro negro 2 tiles: moldura de madeira, ardósia verde-escura com marcas de giz e bandeja. */
-export function blackboard(state: number): BufFurniture {
-  const s = wallSheet(2);
-  const b = s.buf;
+/** Posição do quadro na folha (antes do deslocamento de origem da versão de pé). */
+const BX = 2;
+const BY = -27;
+const BW = 28;
+const BH = 19;
+
+/**
+ * Moldura de madeira, ardósia verde-escura com marcas de giz, bandeja e os `state` primeiros papéis. Devolve a área da
+ * ardósia em coordenadas de desenho (para rects.board).
+ */
+function paintBoard(b: PixelBuf, state: number): { x: number; y: number; w: number; h: number } {
   const wood = M.oakDark;
-  const x = 2;
-  const y = -27;
-  const w = 28;
-  const h = 19;
+  const x = BX;
+  const y = BY;
+  const w = BW;
+  const h = BH;
 
   // Moldura.
   b.rect(x, y, w, h, wood.base);
@@ -109,10 +117,45 @@ export function blackboard(state: number): BufFurniture {
 
   const n = Math.max(0, Math.min(BLACKBOARD_NOTES, Math.floor(state)));
   for (let i = 0; i < n; i++) note(b, NOTES[i]);
+  return { x: ix, y: iy, w: iw, h: ih };
+}
 
+/** Quadro negro de parede, 2 tiles. */
+export function blackboard(state: number): BufFurniture {
+  const s = wallSheet(2);
+  const b = s.buf;
+  const slate = paintBoard(b, state);
   b.outline();
-  for (let yy = y; yy <= y + h + 2; yy++) b.under(x + w, yy, 'rgba(30,34,52,0.16)');
-  for (let xx = x + 1; xx <= x + w; xx++) b.under(xx, y + h + 2, 'rgba(30,34,52,0.16)');
-  s.rects = { board: rectAt(s, ix, iy, iw, ih) };
+  for (let yy = BY; yy <= BY + BH + 2; yy++) b.under(BX + BW, yy, 'rgba(30,34,52,0.16)');
+  for (let xx = BX + 1; xx <= BX + BW; xx++) b.under(xx, BY + BH + 2, 'rgba(30,34,52,0.16)');
+  s.rects = { board: rectAt(s, slate.x, slate.y, slate.w, slate.h) };
+  return { base: s };
+}
+
+/** Quanto o quadro de pé fica mais baixo que o de parede (o topo na altura da cabeça de quem está de pé). */
+const STAND_DY = 3;
+
+/** Quadro negro de pé, 2x1: o mesmo quadro sobre duas pernas de madeira com pés de apoio. */
+export function blackboardStand(state: number): BufFurniture {
+  const s = floorSheet(2, 1, 28);
+  const b = s.buf;
+  const wood = M.oakDark;
+  // Pernas (atrás do quadro, aparecem abaixo da bandeja) e pés no chão, no meio do footprint.
+  for (const x of [5, 25]) {
+    b.rect(x, -8, 2, 19, wood.base);
+    b.vline(x, -8, 10, wood.lt);
+    b.vline(x + 1, -8, 10, wood.dk);
+    b.rect(x - 3, 10, 8, 2, wood.base);
+    b.hline(x - 3, x + 4, 10, wood.lt);
+    b.hline(x - 3, x + 4, 11, wood.dd);
+  }
+  // Travessa entre as pernas, perto do chão.
+  b.rect(7, 4, 18, 1, wood.dk);
+  b.oy += STAND_DY;
+  const slate = paintBoard(b, state);
+  b.oy -= STAND_DY;
+  b.outline();
+  contact(b, 1, 9, 30, 5, 0.2);
+  s.rects = { board: rectAt(s, slate.x, slate.y + STAND_DY, slate.w, slate.h) };
   return { base: s };
 }
