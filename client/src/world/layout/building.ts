@@ -46,8 +46,8 @@ export function buildWalkGrid(cols: number, areas: readonly AreaLayout[], versio
   return grid;
 }
 
-export function assembleBuilding(cols: number, rooms: readonly AreaLayout[], version = 0): BuildingLayout {
-  const core = coreAreas();
+export function assembleBuilding(cols: number, rooms: readonly AreaLayout[], version = 0, core: AreaLayout[] = coreAreas()): BuildingLayout {
+  // Fork (Iris): `core` vem com o quadro de cards na recepção quando a Iris está ligada (client/src/iris/boards.ts)
   const corridor = layoutCorridor(cols);
   const all = [...core, corridor, ...rooms];
   const grid = buildWalkGrid(cols, all, version);

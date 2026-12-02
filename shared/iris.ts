@@ -104,6 +104,8 @@ export interface IrisStatePush {
   questions?: IrisQuestion[];
   /** Celulares que ela liberou na porta remota, pelo IP e até quando (server/iris/phone-pass.ts). */
   phonePasses?: IrisPhonePass[];
+  /** O My Workflow está sincronizando agora (a Iris vai ao quadro da recepção; client/src/iris/boards.ts). */
+  workflowSyncing?: boolean;
 }
 
 /** Um celular liberado pela Iris na porta remota: entra sem login enquanto `until` (epoch ms) não passar. */
@@ -269,6 +271,8 @@ export interface IrisInfo {
   asks?: IrisAsk[];
   /** As perguntas dela ao usuário (pendentes e as respondidas há pouco). Ausente sem nenhuma. */
   questions?: IrisQuestion[];
+  /** O My Workflow está sincronizando agora (só com ela no ar; ausente = não). */
+  workflowSyncing?: boolean;
 }
 
 /** O desfecho de uma pergunta de agente: ela respondeu, recusou (o `reply` é o motivo) ou a chamada falhou. */

@@ -14,6 +14,10 @@
 //
 // A cena da pergunta de um agente (iris/ask-scene.ts) também a segura: ela para onde está, espera o agente chegar e
 // conversa; a fala de verdade continua na frente (a cena espera e mostra a resposta depois).
+//
+// Os quadros de cards (iris/boards.ts): no balcão e livre, ela vai às salas pregar, tirar ou anotar os cards antes de
+// qualquer passeio; na hora de um passeio, às vezes vai arrumar o quadro da recepção. Os agentes com card pregado vão
+// ler o quadro da sala deles enquanto trabalham (com ou sem ela no ar).
 import type { IrisInfo, IrisLine } from '../../../shared/iris';
 import type { AgentInfo } from '../../../shared/types';
 import { tr } from '../../../shared/i18n';
@@ -31,6 +35,7 @@ import { IRIS_LINES, irisVoice, pickLine, type IrisSolo } from './lines';
 import { bubbleText, IRIS_ID, IRIS_LANYARD, irisAsking, IrisLineTracker, SAY_QUEUE_MAX, sayDurationMs } from './model';
 import { irisSeed, planIrisOuting, type RoutineHost } from './routine';
 import { IrisAskScenes, type SceneHost } from './ask-scene';
+import { IrisBoards, RECEPTION_VISIT_CHANCE, type BoardsHost, type BoardWhy } from './boards';
 
 /** Balão de quem está pensando (mood 'thinking', sem fala em curso). */
 export const THINKING_TEXT = '…';
@@ -47,7 +52,7 @@ const CHIRP_CHANCE = 0.5;
 export const ROUNDS_KEPT = 8;
 
 /** O que o palco usa do `Sim` (além do que o planejador e a cena da pergunta usam). */
-export interface StageHost extends RoutineHost, SceneHost {
+export interface StageHost extends RoutineHost, SceneHost, BoardsHost {
   readonly layoutVersion: number;
   runQueue(ch: Character, dt: number, now: number): boolean;
   interrupt(ch: Character): void;
@@ -76,6 +81,8 @@ export type IrisWhere =
   | { kind: 'agent'; name: string; going: boolean }
   | { kind: 'round'; round: GatherKind; program: Program | null; with: string[]; going: boolean }
   | { kind: 'solo'; what: IrisSolo }
+  /** Num quadro de cards: o de uma sala (pelo nome) ou o da recepção (null). */
+  | { kind: 'board'; room: string | null }
   | { kind: 'desk' }
   | { kind: 'returning' };
 
@@ -154,6 +161,8 @@ export class IrisStage {
   private rounds: IrisRound[] = [];
   /** As perguntas dos agentes: um de cada vez vem até ela (iris/ask-scene.ts). */
   readonly asks: IrisAskScenes;
+  /** Os quadros de cards das salas e da recepção (iris/boards.ts). */
+  readonly boards: IrisBoards;
   /** Parou no meio de um passo para a cena: o passo que termina de chegar ao tile. */
   private settle: Step | null = null;
 
@@ -163,6 +172,7 @@ export class IrisStage {
     private readonly options: () => Pick<WorldOptions, 'liveliness'>,
   ) {
     this.asks = new IrisAskScenes(host);
+    this.boards = new IrisBoards(host);
   }
 
   /** Novo snapshot (undefined = sem Iris, ou o `Sim` da Visita). */
@@ -171,7 +181,9 @@ export class IrisStage {
     // as falas sempre passam pelo marcador: as que chegam com ela fora do ar não aparecem depois
     const fresh = this.tracker.take(iris?.lines);
     this.asks.sync(iris, now);
+    this.boards.sync(iris);
     if (!iris?.online) {
+      this.boards.visit = null;
       // sai da roda e solta os lugares que tinha reservado antes de sumir
       if (this.ch) this.host.clearPlan(this.ch);
       this.ch = null;
@@ -247,6 +259,15 @@ export class IrisStage {
     ch.sayUntil = this.now + CHIRP_MS;
   }
 
+  /** A fala ao chegar num quadro de cards (sem cobrir uma fala de verdade). */
+  private boardLine(why: BoardWhy): void {
+    const ch = this.ch;
+    if (!ch || this.busy() || this.asks.active) return;
+    ch.sayText = pickLine(IRIS_LINES[why], ch.rng);
+    ch.sayAt = this.now;
+    ch.sayUntil = this.now + CHIRP_MS;
+  }
+
   /** De volta ao balcão (levanta, se estiver sentada), virada para a frente. */
   private planReturn(ch: Character): void {
     const tile = deskTile();
@@ -268,6 +289,8 @@ export class IrisStage {
   /** A cada frame: falas (uma de cada vez), "…" pensando, passeios e rodas, e a volta ao balcão. */
   update(dt: number, now: number): void {
     const ch = this.ch;
+    // os agentes leem o quadro da sala deles mesmo com ela fora do ar (fora da cena da pergunta)
+    this.boards.updateAgents(now, (c) => this.asks.scene?.agentId === c.id);
     if (!ch) return;
     this.now = now;
     ch.animT += dt * 1000;
@@ -300,6 +323,7 @@ export class IrisStage {
       if (ch.gathering || ch.queue.length || (ch.step && ch.step !== this.settle && this.host.interruptible(ch.step))) {
         this.host.interrupt(ch);
         this.solo = null;
+        this.boards.visit = null;
         this.settle = null;
         // o ícone do passeio largado (café, música...) não fica na cabeça dela durante a cena
         if (held) ch.setIcon(null, 0, now);
@@ -331,8 +355,14 @@ export class IrisStage {
     ch.dir = 'down';
     ch.setPose('stand');
     this.solo = null;
+    this.boards.visit = null;
+    const say = (why: BoardWhy) => this.boardLine(why);
+    // card entrando, saindo ou com nota nova: antes de qualquer passeio
+    const job = now >= this.quietUntil ? this.boards.nextJob() : null;
+    if (job && this.boards.planVisit(ch, job, say)) return;
     if (now >= this.nextOutingAt && now >= this.quietUntil) {
       this.nextOutingAt = now + idleSitMs(ch.rng, this.options().liveliness);
+      if (this.boards.enabled && ch.rng() < RECEPTION_VISIT_CHANCE && this.boards.planVisit(ch, { area: RECEPTION_ID, why: 'tidy' }, say)) return;
       planIrisOuting(this.host, ch, now, ch.rng, (what) => this.chirp(what), (what) => (this.solo = what));
     }
   }
@@ -406,6 +436,9 @@ export class IrisStage {
         .map((m) => this.host.person(m.id)?.info.name)
         .filter((n): n is string => !!n);
       where = { kind: 'round', round: g.kind, program: g.program, with: others, going: g.phase === 'gather' };
+    } else if (this.boards.visit) {
+      const area = this.boards.visit.area;
+      where = { kind: 'board', room: area === RECEPTION_ID ? null : (this.host.rooms.get(area)?.info.name ?? null) };
     } else if (this.solo) where = { kind: 'solo', what: this.solo };
     else if (this.atDesk(ch)) where = { kind: 'desk' };
     else where = { kind: 'returning' };
@@ -437,6 +470,7 @@ export class IrisStage {
     const ch = this.ch;
     const tile = deskTile();
     this.asks.cancel();
+    this.boards.settleAll();
     this.settle = null;
     if (!ch || !tile) return;
     this.host.clearPlan(ch);

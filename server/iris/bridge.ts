@@ -247,6 +247,8 @@ export class IrisBridge {
   private activity: IrisActivity | undefined;
   private stats: IrisStats | undefined;
   private mode: IrisMode = 'work';
+  /** O My Workflow sincronizando (o quadro da recepção; client/src/iris/boards.ts). */
+  private workflowSyncing = false;
   private chat: Record<IrisMode, IrisChatMessage[]> = { work: [], casual: [] };
   private spawned: IrisSpawned[] = [];
   private timeline: IrisTimelineItem[] = [];
@@ -291,6 +293,7 @@ export class IrisBridge {
     if ('callback' in r) this.callback = localCallback(r.callback);
     if ('activity' in r) this.activity = parseActivity(r.activity);
     if ('stats' in r) this.stats = parseStats(r.stats);
+    if ('workflowSyncing' in r) this.workflowSyncing = r.workflowSyncing === true;
     this.mode = oneOf(r.mode, IRIS_MODES) ?? this.mode;
     this.emotionSeq = num(r.emotionSeq) ?? this.emotionSeq;
     if ('avatar' in r) this.avatarVersion = str(rec(r.avatar)?.version, 300);
@@ -491,6 +494,7 @@ export class IrisBridge {
       ...(this.workflowUrl ? { workflowUrl: this.workflowUrl } : {}),
       lastSeenAt: this.lastSeenAt,
       ...(online && this.activity ? { activity: { ...this.activity } } : {}),
+      ...(online && this.workflowSyncing ? { workflowSyncing: true } : {}),
       ...(this.stats ? { stats: { ...this.stats } } : {}),
       mode: this.mode,
       profileRev: this.profileRev,

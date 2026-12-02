@@ -209,6 +209,8 @@ export function whereText(w: IrisWhere): string {
       return `${roundLabel(w.round, w.program)}${withNames(w.with)}${w.going ? tr(' (a caminho)') : ''}`;
     case 'solo':
       return SOLO_TEXT[w.what]();
+    case 'board':
+      return w.room ? tr('📌 No quadro de cards de {0}', [w.room]) : tr('📌 No quadro de cards da recepção');
     case 'desk':
       return tr('💁 No balcão da recepção');
     default:

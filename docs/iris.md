@@ -35,6 +35,15 @@ O que aparece no escritório:
   three e o three-vrm só carregam quando o modal abre (um pedaço separado do bundle). O código 3D da Iris está copiado,
   sem mudar a lógica, em `client/src/iris/avatar3d/vendor/` (de `assistent-iris/src/renderer/avatar/` e
   `renderer/common/modelStage.ts`); o resto em `client/src/iris/avatar3d/`.
+- **Quadros de cards:** com a Iris ligada (e fora da Visita), cada escritório ganha um quadro negro de pé
+  (`blackboard_stand`) num espaço vazio, perto da parede de cima e longe da porta, e a recepção ganha outro. O quadro
+  só existe com a Iris: sem ela as salas ficam como no original. Cada card aberto de um agente da sala é um papel no
+  quadro (até 3). Os papéis não mudam sozinhos: quando um agente começa a trabalhar num card, a Iris vai até a sala e
+  prega o papel; quando a tarefa termina, ela volta para tirar; quando a anotação do card (`IrisTask.note`) muda, ela
+  vai escrever no papel. O agente com o card pregado vai ler o quadro de vez em quando e volta para a mesa. O quadro
+  da recepção mostra os cards em andamento de todo o prédio (até 3); a Iris passa por lá de vez em quando quando está
+  ociosa e sempre que o My Workflow começa uma sincronização (`IrisStatePush.workflowSyncing`). Ao abrir o
+  escritório, os quadros já começam em dia. Código em `client/src/iris/boards.ts`.
 
 E na Iris:
 
@@ -80,7 +89,7 @@ Tipos em [`shared/iris.ts`](../shared/iris.ts).
 
 | Quem | Rota | Corpo | Resposta |
 | --- | --- | --- | --- |
-| Iris | `PUT /api/iris/state` | `IrisStatePush`: `{protocol: 1, name, mood, emotion, tasks[], workflowUrl, callback: {url, token}, questions?, phonePasses?}` | `{ok, protocol}` |
+| Iris | `PUT /api/iris/state` | `IrisStatePush`: `{protocol: 1, name, mood, emotion, tasks[], workflowUrl, callback: {url, token}, questions?, phonePasses?, workflowSyncing?}` | `{ok, protocol}` |
 | Iris | `DELETE /api/iris/state` | — (a Iris fechou) | `{ok}` |
 | Iris | `POST /api/iris/say` | `IrisSayPush`: `{id?, text, emotion?, level?, replyTo?}` | `201 IrisLine` |
 | Iris | `GET /api/permissions/:id` e `POST /api/permissions/:id/decision` | as rotas do original (`PermissionDecision`), com o clique do usuário no chat da Iris ou no celular | `200`, ou `409`/`404` se outro lugar respondeu antes |

@@ -755,6 +755,8 @@ export class Renderer {
   private furnState(f: FurnVis, now: number): number {
     if (f.kind === 'coffee_machine') return (this.sim.machineUntil.get(f.id) ?? 0) > now ? 1 : 0;
     if (f.kind === 'toilet_stall') return this.sim.stallBusy.has(f.id) ? 1 : 0;
+    // Fork (Iris): quantos papéis estão pregados no quadro de cards (client/src/iris/boards.ts)
+    if (f.kind === 'blackboard_stand') return this.sim.iris.boards.papers(f.areaId);
     return 0;
   }
 

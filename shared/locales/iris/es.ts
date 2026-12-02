@@ -79,6 +79,14 @@ export const IRIS_ES: Readonly<Record<string, string>> = {
   "Só uma partidinha 👾": "Solo una partidita 👾",
   "De volta ao balcão! 💜": "¡De vuelta al mostrador! 💜",
   "Recepção aberta 😊": "Recepción abierta 😊",
+  "Card novo no quadro 📌": "Tarjeta nueva en el tablero 📌",
+  "Pregando o card 📌": "Clavando la tarjeta 📌",
+  "Card pronto, tirando do quadro ✅": "Tarjeta lista, la quito del tablero ✅",
+  "Esse já foi ✅": "Esa ya está ✅",
+  "Anotando no card 📝": "Anotando en la tarjeta 📝",
+  "Nota nova no card 📝": "Nota nueva en la tarjeta 📝",
+  "Quadro em dia 📋": "Tablero al día 📋",
+  "Atualizando o quadro 📋": "Actualizando el tablero 📋",
 
   // client/src/iris/profile.ts e client/src/iris/ui/{profile,side,panel}.ts (o perfil na gaveta)
   "Trabalho": "Trabajo",
@@ -174,6 +182,8 @@ export const IRIS_ES: Readonly<Record<string, string>> = {
   // client/src/iris/profile.ts (onde ela está, na cena da pergunta)
   "🙋 Esperando {0}, que vem perguntar algo": "🙋 Esperando a {0}, que viene a preguntar algo",
   "💬 Conversando com {0}": "💬 Conversando con {0}",
+  "📌 No quadro de cards de {0}": "📌 En el tablero de tarjetas de {0}",
+  "📌 No quadro de cards da recepção": "📌 En el tablero de tarjetas de la recepción",
 
   // client/src/iris/ui/question.ts (as perguntas da Iris ao usuário)
   "❓ Pergunta da Iris": "❓ Pregunta de Iris",

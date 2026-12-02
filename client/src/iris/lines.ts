@@ -31,6 +31,11 @@ export const IRIS_LINES = {
   shelf: [tr('Esse livro parece bom 📚')],
   arcade: [tr('Só uma partidinha 👾')],
   back: [tr('De volta ao balcão! 💜'), tr('Recepção aberta 😊')],
+  /** Nos quadros de cards (iris/boards.ts): pregando, tirando, anotando, arrumando o da recepção. */
+  pin: [tr('Card novo no quadro 📌'), tr('Pregando o card 📌')],
+  unpin: [tr('Card pronto, tirando do quadro ✅'), tr('Esse já foi ✅')],
+  note: [tr('Anotando no card 📝'), tr('Nota nova no card 📝')],
+  tidy: [tr('Quadro em dia 📋'), tr('Atualizando o quadro 📋')],
 } satisfies Record<string, IrisPool>;
 
 export type IrisSolo = 'coffee' | 'water' | 'snack' | 'lounge' | 'mirror' | 'window' | 'shelf' | 'arcade';
