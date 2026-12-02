@@ -54,6 +54,8 @@ import { closeIrisPanel, isIrisPanelOpen, onIrisPanelChange, setIrisToaster } fr
 // Fork (Iris): o Avatar 3D ao lado do perfil dela (client/src/iris/avatar3d/panel.ts), que conta na área livre.
 import { IrisAvatarPanel } from '../iris/avatar3d/panel';
 import { isAvatar3dDocked, onAvatar3dChange } from '../iris/avatar3d/bus';
+// Fork (Board): o quadro de cards (client/src/board/): a tela, o botão na barra do topo e o teclado dela.
+import { mountBoard } from '../board';
 
 /** Relógio dos tempos relativos ("há 5 s"). */
 const CLOCK_MS = 5_000;
@@ -307,6 +309,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const iris = new IrisButton(ctx); // Fork (Iris)
   topbar.addPanelButton(iris.button);
   const irisAvatar = new IrisAvatarPanel(ctx); // Fork (Iris)
+  const board = mountBoard(ctx, (n) => toasts.push(n)); // Fork (Board)
+  topbar.addPanelButton(board.button);
   // Botão direito numa sala (lista lateral ou escritório): renomear.
   const renamer = new RoomRenamer(ctx);
   ctx.renameRoom = (id, at) => renamer.open(id, at);
@@ -322,6 +326,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   root.classList.add('ui-root');
   // Fork (Iris): irisAvatar.el (o Avatar 3D) logo depois da gaveta, pela ordem do Tab
   root.append(timelapse.vignette, topbar.el, sidebar.el, scrim, feed.el, drawer.el, irisAvatar.el, terminal.el, pty.el, timelapse.el, timelapse.badge, toasts.el, banner.el, update.el, empty.el, popups.el, tip.el, settings.el, worldDialog.el, history.el, deliveries.el, help.el, renamer.el, live, splash.el);
+  root.append(board.el); // Fork (Board): a tela do quadro, por cima do escritório e abaixo da barra do topo
   area = new FreeArea(world, { root, topbar: topbar.el, sidebar: sidebar.el, drawer: drawer.el, feed: feed.el, drawerSide: irisAvatar.el }, () => ({
     sidebar: panels.sidebar,
     feed: panels.feed,
@@ -345,6 +350,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   const components: UiComponent[] = [topbar, sidebar, drawer, terminal, pty, history, deliveries, feed, toasts, settings, empty, banner, tip, notifier, splash, timelapse, sound, day, updateToaster, worldDialog, popups, worldChip];
   if (scene) components.push(scene);
   components.push(iris, irisAvatar); // Fork (Iris)
+  components.push(board); // Fork (Board)
   root.append(worldSocial.el);
   components.push(worldSocial);
 
@@ -429,6 +435,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
 
   function onKey(e: KeyboardEvent): void {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (board.handleKey(e)) return; // Fork (Board): com a tela do quadro aberta, o teclado é dela
     // Na cidade os atalhos do escritório ficam desligados: Esc fecha o cartão aberto ou volta ao escritório.
     if (inCity()) {
       if (e.key === 'Escape') {

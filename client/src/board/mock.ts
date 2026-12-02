@@ -1,0 +1,633 @@
+// Fork (Board): o quadro no modo demonstração (?mock=1). Tudo aqui é de mentira (organização "acme", projeto "Loja",
+// Ana Souza e Bruno Lima, gitlab.example.com) e mora na memória da página: nada vai ao servidor. Os cards cobrem cada
+// estado visual (as três fontes, as cinco colunas, história com e sem filhos, os selos do agente, status manual,
+// fixado, anotações, prioridade, checklist, estado sem mapa, sem pasta) e um plugin pequeno usa todos os pontos da API.
+import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
+import type { BoardClientPluginFactory } from '../../../shared/board-plugin';
+import type { BoardApi, NewLocalCard } from './api';
+
+const HOUR = 3_600_000;
+const GITLAB_HOST = 'gitlab.example.com';
+const REPOS_ROOT = 'C:/code';
+export const MOCK_PLUGIN_ID = 'demo';
+
+const iso = (now: number, hoursAgo: number): string => new Date(now - hoursAgo * HOUR).toISOString();
+
+function local(claude: ClaudeStatus | null = null, manual: string | null = null, now = 0): LocalStatus {
+  return {
+    claude,
+    claudeTaskId: claude ? 'tarefa-demo' : null,
+    agent: claude ? { status: claude, title: 'Tarefa de demonstração', taskId: 'tarefa-demo', updatedAt: iso(now, 0.2) } : null,
+    manual,
+  };
+}
+
+type Seed = Partial<BoardCard> & Pick<BoardCard, 'ref' | 'title' | 'type' | 'sourceState' | 'sourceStatus'> & { n: number | string; hours?: number; minutes?: number };
+
+/** Monta um card inteiro a partir do que muda de um para o outro. */
+function make(now: number, source: BoardSource, project: string, projectShort: string, s: Seed): BoardCard {
+  const { n, hours = 6, minutes, ...rest } = s;
+  const origin = source === 'azure' ? 'acme' : source === 'gitlab' ? GITLAB_HOST : 'local';
+  const id = source === 'azure' ? `ado:${n}` : source === 'gitlab' ? `gitlab:${GITLAB_HOST}:${n}` : `local:${n}`;
+  const url = source === 'azure' ? `https://dev.azure.com/acme/Loja/_workitems/edit/${n}` : source === 'gitlab' ? `https://${GITLAB_HOST}/${project}/-/issues/${n}` : '';
+  const repoFolder = rest.repoFolder ?? null;
+  return {
+    id,
+    source,
+    origin,
+    url,
+    project,
+    projectShort,
+    roles: ['assignee'],
+    sourceStatusMapped: true,
+    local: local(null, null, now),
+    createdByClaude: false,
+    hiddenUnlessFiltered: false,
+    priority: null,
+    tags: [],
+    iteration: null,
+    checklist: null,
+    updatedAt: iso(now, hours),
+    pinned: false,
+    note: null,
+    inboxCount: 0,
+    analysis: null,
+    repoFolderSource: repoFolder ? 'remote' : null,
+    repoPath: repoFolder ? `${REPOS_ROOT}/${repoFolder}` : null,
+    parent: null,
+    children: [],
+    ...(minutes ? { plugins: { [MOCK_PLUGIN_ID]: { minutes } } } : {}),
+    ...rest,
+    repoFolder,
+  };
+}
+
+function child(now: number, n: number, type: string, title: string, sourceState: string, sourceStatus: SourceStatus, extra: Partial<ChildSummary> = {}): ChildSummary {
+  const prefix = type === 'Bug' ? 'BUG' : 'TASK';
+  return { id: `ado:${n}`, ref: `${prefix}#${n}`, title, type, sourceState, sourceStatus, local: local(null, null, now), mine: false, ...extra };
+}
+
+/** Os cards de demonstração. `now` ancora as datas ("há 2 h"). */
+export function mockCards(now: number): BoardCard[] {
+  const az = (s: Seed) => make(now, 'azure', 'Loja', 'Loja', s);
+  const azLog = (s: Seed) => make(now, 'azure', 'Logística', 'Logística', s);
+  const api = (s: Seed) => make(now, 'gitlab', 'acme/loja/api', 'loja/api', s);
+  const app = (s: Seed) => make(now, 'gitlab', 'acme/loja/app-mobile', 'loja/app-mobile', s);
+  const loc = (project: string, s: Seed) => make(now, 'local', project, project, s);
+
+  const storyLink = { id: 'ado:4101', ref: 'US#4101', title: 'Checkout em uma página', type: 'User Story' };
+  const story = az({
+    n: 4101,
+    ref: 'US#4101',
+    title: 'Checkout em uma página',
+    type: 'User Story',
+    sourceState: 'Active',
+    sourceStatus: 'doing',
+    priority: 2,
+    tags: ['checkout', 'conversão'],
+    iteration: 'Sprint 31',
+    repoFolder: 'loja/web',
+    hours: 3,
+    minutes: 150,
+    children: [
+      child(now, 4107, 'Task', 'Juntar endereço e pagamento na mesma tela', 'Active', 'doing', { mine: true, local: local('working', null, now), plugins: { [MOCK_PLUGIN_ID]: { minutes: 90 } } }),
+      child(now, 4108, 'Task', 'Validar o CEP enquanto digita', 'New', 'todo', { mine: true }),
+      child(now, 4109, 'Bug', 'Botão "Finalizar" some no celular deitado', 'Code Review', 'review', { local: local(null, 'Foco', now) }),
+      child(now, 4110, 'Task', 'Resumo do pedido fixo na lateral', 'New', 'todo'),
+      child(now, 4111, 'Task', 'Medir o abandono por etapa', 'New', 'todo'),
+      child(now, 4112, 'Task', 'Texto dos erros de cartão', 'New', 'todo', { mine: true }),
+      child(now, 4104, 'Task', 'Protótipo navegável', 'Closed', 'done'),
+      child(now, 4105, 'Task', 'Pesquisa com clientes', 'Closed', 'done'),
+    ],
+  });
+
+  return [
+    // --- Azure DevOps
+    story,
+    az({ n: 4107, ref: 'TASK#4107', title: 'Juntar endereço e pagamento na mesma tela', type: 'Task', sourceState: 'Active', sourceStatus: 'doing', parent: storyLink, local: local('working', null, now), repoFolder: 'loja/web', hours: 1, minutes: 90 }),
+    az({ n: 4108, ref: 'TASK#4108', title: 'Validar o CEP enquanto digita', type: 'Task', sourceState: 'New', sourceStatus: 'todo', parent: storyLink, repoFolder: 'loja/web', hours: 30 }),
+    az({ n: 4120, ref: 'US#4120', title: 'Cupom de desconto no carrinho', type: 'User Story', sourceState: 'New', sourceStatus: 'todo', priority: 3, iteration: 'Sprint 32', tags: ['carrinho'], repoFolder: 'loja/web', hours: 50 }),
+    az({
+      n: 4133,
+      ref: 'BUG#4133',
+      title: 'Total do pedido arredonda errado com frete grátis',
+      type: 'Bug',
+      sourceState: 'Active',
+      sourceStatus: 'doing',
+      priority: 1,
+      pinned: true,
+      tags: ['pagamento', 'urgente', 'produção', 'regressão'],
+      iteration: 'Sprint 31',
+      local: local('working', null, now),
+      repoFolder: 'loja/web',
+      hours: 0.4,
+      minutes: 45,
+      note: 'O erro só aparece com cupom e frete grátis juntos.',
+    }),
+    az({ n: 4160, ref: 'BUG#4160', title: 'Busca não acha produto com acento', type: 'Bug', sourceState: 'Active', sourceStatus: 'doing', priority: 2, local: local('waiting', null, now), inboxCount: 2, repoFolder: 'loja/web', hours: 0.1 }),
+    az({ n: 4098, ref: 'BUG#4098', title: 'Imagem do produto some no modo escuro', type: 'Bug', sourceState: 'Code Review', sourceStatus: 'review', roles: ['reviewer'], priority: 3, repoFolder: 'loja/web', hours: 20 }),
+    az({ n: 4140, ref: 'TASK#4140', title: 'Exportar pedidos do mês em planilha', type: 'Task', sourceState: 'QA Test', sourceStatus: 'validation', local: local('done', null, now), checklist: { done: 4, total: 4 }, repoFolder: 'loja/web', hours: 9 }),
+    az({ n: 4077, ref: 'BUG#4077', title: 'E-mail de confirmação chega duas vezes', type: 'Bug', sourceState: 'Closed', sourceStatus: 'done', priority: 2, repoFolder: 'loja/web', hours: 70 }),
+    az({ n: 4150, ref: 'TASK#4150', title: 'Trocar o fornecedor do cálculo de frete', type: 'Task', sourceState: 'Blocked by Vendor', sourceStatus: 'todo', sourceStatusMapped: false, tags: ['frete'], hours: 96 }),
+    azLog({ n: 5012, ref: 'FEAT#5012', title: 'Rastreio do pedido dentro da loja', type: 'Feature', sourceState: 'New', sourceStatus: 'todo', roles: ['assignee', 'frontend'], local: local(null, 'Bloqueado', now), priority: 4, hours: 120 }),
+    azLog({ n: 5020, ref: 'TASK#5020', title: 'Etiqueta de envio em PDF', type: 'Task', sourceState: 'QA Approved', sourceStatus: 'validation', roles: ['author'], repoFolder: 'logistica/etiquetas', repoFolderSource: 'rule', hours: 28 }),
+
+    // --- GitLab
+    api({ n: 212, ref: 'api#212', title: 'Paginar a listagem de pedidos', type: 'Issue', sourceState: 'opened', sourceStatus: 'todo', priority: 3, tags: ['backend', 'desempenho'], iteration: 'v2.4', repoFolder: 'loja/api', hours: 26 }),
+    api({ n: 215, ref: 'api#215', title: 'Limite de tentativas no login', type: 'Issue', sourceState: 'opened', sourceStatus: 'todo', roles: ['author'], local: local(null, 'Foco', now), priority: 2, tags: ['segurança'], repoFolder: 'loja/api', hours: 4 }),
+    api({ n: 208, ref: 'api#208', title: 'Fila para o envio de e-mails', type: 'Issue', sourceState: 'Development::Em andamento', sourceStatus: 'doing', checklist: { done: 3, total: 7 }, local: local('failed', null, now), tags: ['backend'], iteration: 'v2.4', repoFolder: 'loja/api', hours: 2, minutes: 200 }),
+    api({ n: 199, ref: 'api#199', title: 'Cache do catálogo por categoria', type: 'Issue', sourceState: 'Development::Em revisão', sourceStatus: 'review', priority: 3, pinned: true, repoFolder: 'loja/api', repoFolderSource: 'link', hours: 12 }),
+    api({ n: 187, ref: 'api#187', title: 'Webhook de pagamento aprovado', type: 'Issue', sourceState: 'Development::Em validação', sourceStatus: 'validation', priority: 1, tags: ['pagamento'], repoFolder: 'loja/api', hours: 33 }),
+    api({ n: 176, ref: 'api#176', title: 'Documentar a rota de estoque', type: 'Issue', sourceState: 'closed', sourceStatus: 'done', tags: ['docs'], repoFolder: 'loja/api', hours: 150 }),
+    app({
+      n: 64,
+      ref: 'app-mobile#64',
+      title: 'Notificação quando o pedido sai para entrega',
+      type: 'Issue',
+      sourceState: 'Development::Em andamento',
+      sourceStatus: 'doing',
+      tags: ['push'],
+      analysis: { status: 'running', since: iso(now, 0.05) },
+      inboxCount: 1,
+      repoFolder: 'loja/app-mobile',
+      repoPath: null,
+      hours: 7,
+    }),
+    app({ n: 61, ref: 'app-mobile#61', title: 'Tela de favoritos vazia depois de sair da conta', type: 'Issue', sourceState: 'opened', sourceStatus: 'todo', priority: 4, hours: 200 }),
+
+    // --- cards locais
+    loc('loja/api', { n: 12, ref: 'L-12', title: 'Estudar fila de mensagens para os pedidos', type: 'Local', sourceState: 'Em andamento', sourceStatus: 'doing', createdByClaude: true, local: local('working', null, now), repoFolder: 'loja/api', repoFolderSource: 'agent', hours: 0.3, minutes: 30 }),
+    loc('Pessoal', { n: 9, ref: 'L-9', title: 'Organizar as anotações da reunião de planejamento', type: 'Local', sourceState: 'A fazer', sourceStatus: 'todo', hours: 40 }),
+    loc('loja/web', { n: 14, ref: 'L-14', title: 'Rascunho do guia de componentes', type: 'Local', sourceState: 'Em revisão', sourceStatus: 'review', pinned: true, checklist: { done: 1, total: 3 }, repoFolder: 'loja/web', repoFolderSource: 'manual', hours: 18 }),
+    loc('Pessoal', { n: 11, ref: 'L-11', title: 'Curso de testes de carga', type: 'Local', sourceState: 'A fazer', sourceStatus: 'todo', local: local(null, 'Depois', now), analysis: { status: 'pending', reason: 'a Iris está fora do ar' }, inboxCount: 1, hours: 300 }),
+    loc('loja/api', { n: 7, ref: 'L-7', title: 'Script para popular o banco de testes', type: 'Local', sourceState: 'Concluído', sourceStatus: 'done', createdByClaude: true, hiddenUnlessFiltered: true, repoFolder: 'loja/api', repoFolderSource: 'agent', hours: 90 }),
+    loc('loja/web', { n: 15, ref: 'L-15', title: 'Conferir o contraste das cores novas', type: 'Local', sourceState: 'Em validação', sourceStatus: 'validation', createdByClaude: true, local: local('done', null, now), repoFolder: 'loja/web', repoFolderSource: 'agent', hours: 5 }),
+  ];
+}
+
+export function mockBoard(now: number): BoardResponse {
+  return {
+    cards: mockCards(now),
+    localStatusOptions: [
+      { label: 'Foco', color: 'magenta' },
+      { label: 'Bloqueado', color: 'red' },
+      { label: 'Depois', color: 'gray' },
+    ],
+    repoFolders: ['logistica/etiquetas', 'loja/api', 'loja/app-mobile', 'loja/web', 'pessoal/estudos'],
+    doneWindowDays: 14,
+    hiddenChildStates: ['closed', 'canceled'],
+    roleLabels: { frontend: 'Frontend', backend: 'Backend' },
+    generatedAt: new Date(now).toISOString(),
+  };
+}
+
+function syncSource(now: number, id: SyncSourceId, label: string, ok: boolean, error: string | null = null): SyncSourceState {
+  return {
+    id,
+    label,
+    running: false,
+    queued: false,
+    last: { startedAt: iso(now, 0.52), finishedAt: iso(now, 0.5), ok, error },
+    lastOkAt: ok ? iso(now, 0.5) : iso(now, 26),
+    nextAutoAt: new Date(now + (ok ? 4.5 : 0.4) * HOUR).toISOString(),
+  };
+}
+
+/** O estado do sync, com uma fonte que falhou. */
+export function mockSyncStatus(now: number): SyncStatusResponse {
+  return {
+    running: false,
+    queued: false,
+    autoSync: true,
+    sources: [
+      syncSource(now, 'azure', 'Azure', true),
+      syncSource(now, 'gitlab', 'GitLab', false, `glab: a sessão em ${GITLAB_HOST} venceu (401). Rode "glab auth login".`),
+      syncSource(now, 'mrs', 'MRs', true),
+      syncSource(now, `p:${MOCK_PLUGIN_ID}:horas`, 'Horas', true),
+    ],
+  };
+}
+
+export const MOCK_PLUGIN_INFO: BoardPluginInfo = { id: MOCK_PLUGIN_ID, name: 'Plugin de demonstração', version: '1.0.0', enabled: true, client: true, rev: 'demo-1' };
+
+export function mockSettings(now: number, board: BoardResponse): BoardSettingsResponse {
+  const states = new Map<string, { source: 'azure' | 'gitlab'; sourceState: string; sourceStatus: SourceStatus | null; cardCount: number }>();
+  for (const c of board.cards) {
+    if (c.source === 'local') continue;
+    const key = `${c.source}:${c.sourceState}`;
+    const row = states.get(key) ?? { source: c.source, sourceState: c.sourceState, sourceStatus: c.sourceStatusMapped ? c.sourceStatus : null, cardCount: 0 };
+    row.cardCount++;
+    states.set(key, row);
+  }
+  return {
+    autoSync: true,
+    intervals: [
+      { key: 'cards', label: 'Cards e MRs', seconds: 5 * 3_600, min: 300, max: 24 * 3_600 },
+      { key: 'openMrs', label: 'MRs abertos', seconds: 600, min: 60, max: 3_600 },
+      { key: `p:${MOCK_PLUGIN_ID}:horas`, label: 'Horas', seconds: 3_600, min: 300, max: 24 * 3_600 },
+    ],
+    statusRows: [...states.values()],
+    localStatusOptions: board.localStatusOptions,
+    reposRoot: REPOS_ROOT,
+    repos: board.repoFolders.map((folder) => ({ folder, absPath: `${REPOS_ROOT}/${folder}`, remoteUrl: folder.startsWith('loja/') ? `https://${GITLAB_HOST}/acme/${folder}.git` : null, scannedAt: iso(now, 2) })),
+    repoRules: [{ source: 'azure', match: 'etiqueta', folder: 'logistica/etiquetas' }],
+    sources: [
+      { source: 'azure', origin: 'acme', label: 'Azure · acme' },
+      { source: 'gitlab', origin: GITLAB_HOST, label: `GitLab · ${GITLAB_HOST}` },
+    ],
+    plugins: [MOCK_PLUGIN_INFO],
+    storage: { dbBytes: 1_480_000, freeBytes: 182_000_000_000, tables: [{ name: 'items', rows: board.cards.length }, { name: 'merge_requests', rows: 3 }] },
+  };
+}
+
+export function mockMergeRequests(now: number): MergeRequestsResponse {
+  const mr = (n: number, title: string, extra: Partial<MergeRequestView>): MergeRequestView => ({
+    id: `gitlab:${GITLAB_HOST}:${n}`,
+    source: 'gitlab',
+    origin: GITLAB_HOST,
+    ref: `api!${n}`,
+    title,
+    description: null,
+    url: `https://${GITLAB_HOST}/acme/loja/api/-/merge_requests/${n}`,
+    project: 'acme/loja/api',
+    repo: 'api',
+    status: 'open',
+    sourceState: 'opened',
+    draft: false,
+    author: 'Ana Souza',
+    roles: ['author'],
+    reviewers: [{ name: 'Bruno Lima', vote: null, required: true }],
+    sourceBranch: `feat/${n}`,
+    targetBranch: 'main',
+    mergeStatus: 'mergeable',
+    links: [],
+    createdAt: iso(now, 50),
+    updatedAt: iso(now, 3),
+    closedAt: null,
+    syncedAt: iso(now, 0.5),
+    mergeCommit: null,
+    plugins: { [MOCK_PLUGIN_ID]: { deployed: n % 2 === 0 } },
+    ...extra,
+  });
+  return {
+    mergeRequests: [
+      mr(88, 'Cache do catálogo por categoria', { links: [{ itemId: `gitlab:${GITLAB_HOST}:199`, ref: 'api#199', title: 'Cache do catálogo por categoria', type: 'Issue', state: 'Development::Em revisão', url: null, stored: true }] }),
+      mr(91, 'Fila para o envio de e-mails', { draft: true, sourceBranch: 'feat/fila-emails', updatedAt: iso(now, 1) }),
+      mr(84, 'Webhook de pagamento aprovado', { status: 'merged', sourceState: 'merged', author: 'Bruno Lima', roles: ['reviewer'], reviewers: [{ name: 'Ana Souza', vote: 'approved', required: true }], closedAt: iso(now, 30), mergeCommit: '4f2a9c1' }),
+      {
+        ...mr(117, 'Total do pedido com frete grátis', { updatedAt: iso(now, 0.6) }),
+        id: 'azure:acme:117',
+        source: 'azure',
+        origin: 'acme',
+        ref: 'PR#117',
+        url: 'https://dev.azure.com/acme/Loja/_git/web/pullrequest/117',
+        project: 'Loja',
+        repo: 'web',
+        sourceState: 'active',
+        sourceBranch: 'fix/total-frete-gratis',
+        links: [{ itemId: 'ado:4133', ref: 'BUG#4133', title: 'Total do pedido arredonda errado com frete grátis', type: 'Bug', state: 'Active', url: null, stored: true }],
+      },
+    ],
+    days: 30,
+    running: false,
+    syncs: [
+      { origin: 'acme', last: { startedAt: iso(now, 0.5), ok: true, error: null }, lastOkAt: iso(now, 0.5) },
+      { origin: GITLAB_HOST, last: { startedAt: iso(now, 0.5), ok: true, error: null }, lastOkAt: iso(now, 0.5) },
+    ],
+  };
+}
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * O servidor de mentira: guarda o quadro na memória e aplica as mudanças nele. `changed` avisa o BoardStore (como o
+ * `rev` do snapshot faria).
+ */
+export class MockApi implements BoardApi {
+  private board: BoardResponse;
+  private status: SyncStatusResponse;
+  private seq = 20;
+  /** Sobe a cada mudança (o `rev` do resumo). */
+  rev = 1;
+  syncing: SyncSourceId[] = [];
+
+  constructor(
+    private readonly now: () => number = () => Date.now(),
+    private readonly changed: () => void = () => undefined,
+    /** Quanto dura o sync de mentira. */
+    private readonly syncMs = 1_600,
+  ) {
+    this.board = mockBoard(this.now());
+    this.status = mockSyncStatus(this.now());
+  }
+
+  private bump(): void {
+    this.rev++;
+    this.board = { ...this.board, generatedAt: new Date(this.now()).toISOString() };
+    this.changed();
+  }
+
+  private find(id: string): BoardCard {
+    const card = this.board.cards.find((c) => c.id === id);
+    if (!card) throw new Error('card não encontrado');
+    return card;
+  }
+
+  private replace(id: string, next: BoardCard | null): void {
+    this.board = { ...this.board, cards: this.board.cards.flatMap((c) => (c.id === id ? (next ? [next] : []) : [c])) };
+    this.bump();
+  }
+
+  async items(): Promise<BoardResponse> {
+    return this.board;
+  }
+
+  /** Um filho que não é card do quadro (veio só como contexto da história): vira um card para os detalhes. */
+  private contextCard(id: string): BoardCard | null {
+    for (const parent of this.board.cards) {
+      const kid = parent.children.find((c) => c.id === id);
+      if (!kid) continue;
+      const { children: _children, plugins: _plugins, ...base } = parent;
+      return { ...base, id: kid.id, ref: kid.ref, title: kid.title, type: kid.type, sourceState: kid.sourceState, sourceStatus: kid.sourceStatus, local: kid.local, url: parent.url.replace(/\d+$/, kid.id.split(':').pop() ?? ''), roles: kid.mine ? ['assignee'] : [], tags: [], checklist: null, pinned: false, note: null, inboxCount: 0, analysis: null, parent: { id: parent.id, ref: parent.ref, title: parent.title, type: parent.type }, children: [], ...(kid.plugins ? { plugins: kid.plugins } : {}) };
+    }
+    return null;
+  }
+
+  async item(id: string): Promise<ItemDetails> {
+    const card = this.board.cards.find((c) => c.id === id) ?? this.contextCard(id) ?? this.find(id);
+    const at = (h: number) => iso(this.now(), h);
+    return {
+      card,
+      sections: [
+        { title: 'Descrição', format: 'markdown', content: `Card de demonstração **${card.ref}**.\n\n- O texto de verdade vem da fonte.\n- Aqui é só um exemplo.` },
+        ...(card.type === 'Bug' ? [{ title: 'Passos para reproduzir', format: 'markdown' as const, content: '1. Abrir a loja\n2. Pôr um produto no carrinho\n3. Conferir o total' }] : []),
+      ],
+      createdAt: at(400),
+      firstSeenAt: at(390),
+      syncedAt: at(0.5),
+      missingSince: null,
+      inbox: Array.from({ length: card.inboxCount }, (_, i) => ({ id: `nota-${i}`, at: at(1 + i), source: i % 2 ? ('user' as const) : ('agent' as const), author: i % 2 ? 'Ana Souza' : 'Agente', text: 'Anotação de demonstração esperando a Iris.' })),
+    };
+  }
+
+  async patchItem(id: string, patch: Parameters<BoardApi['patchItem']>[1]): Promise<void> {
+    const card = this.find(id);
+    if (patch.hidden) return this.replace(id, null);
+    const next: BoardCard = { ...card, local: { ...card.local } };
+    if (patch.manualStatus !== undefined) next.local.manual = patch.manualStatus;
+    if (patch.pinned !== undefined) next.pinned = patch.pinned;
+    if (patch.note !== undefined) next.note = patch.note;
+    if (patch.repoFolder !== undefined) {
+      next.repoFolder = patch.repoFolder;
+      next.repoFolderSource = patch.repoFolder ? 'manual' : null;
+      next.repoPath = patch.repoFolder ? `${REPOS_ROOT}/${patch.repoFolder}` : null;
+    }
+    this.replace(id, next);
+  }
+
+  async itemSource(id: string): Promise<ItemSourceResponse> {
+    const card = this.find(id);
+    if (card.source === 'local') return { available: false, reason: 'Card local: não há nada para ler na fonte.' };
+    return {
+      available: true,
+      comments: [
+        { author: 'Bruno Lima', at: iso(this.now(), 5), format: 'markdown', content: 'Consegui reproduzir em homologação.' },
+        { author: 'Ana Souza', at: iso(this.now(), 3), format: 'markdown', content: 'Vou olhar hoje à tarde.' },
+      ],
+      links: [{ group: 'code', label: 'Merge request', ref: 'api!88', title: 'Cache do catálogo por categoria', state: 'opened', url: `https://${GITLAB_HOST}/acme/loja/api/-/merge_requests/88`, itemId: null }],
+      fetchedAt: iso(this.now(), 0.1),
+      cached: true,
+    };
+  }
+
+  async requestAnalysis(id: string): Promise<Awaited<ReturnType<BoardApi['requestAnalysis']>>> {
+    const card = this.find(id);
+    const next: BoardCard = { ...card, analysis: { status: 'requested', since: new Date(this.now()).toISOString() } };
+    this.replace(id, next);
+    return { id, ref: card.ref, title: card.title, project: card.project, note: card.note, inbox: [], analysis: next.analysis };
+  }
+
+  async localCards(): Promise<Awaited<ReturnType<BoardApi['localCards']>>> {
+    return this.board.cards.filter((c) => c.source === 'local').map((c) => ({ id: c.id, ref: c.ref, title: c.title, project: c.project, column: c.sourceState, updatedAt: c.updatedAt }));
+  }
+
+  async createLocalCard(input: NewLocalCard): Promise<{ id: string; ref: string }> {
+    const title = input.title.trim();
+    if (!title) throw new Error('Informe o título');
+    const n = ++this.seq;
+    const folder = input.repoFolder ?? null;
+    const project = input.project?.trim() || folder || 'Local';
+    const card = make(this.now(), 'local', project, project, { n, ref: `L-${n}`, title, type: 'Local', sourceState: 'A fazer', sourceStatus: 'todo', repoFolder: folder, repoFolderSource: folder ? 'manual' : null, hours: 0 });
+    this.board = { ...this.board, cards: [...this.board.cards, card] };
+    this.bump();
+    return { id: card.id, ref: card.ref };
+  }
+
+  async updateLocalCard(id: string, patch: Parameters<BoardApi['updateLocalCard']>[1]): Promise<{ linkedTo?: string }> {
+    const card = this.find(id);
+    if (patch.linkTo) {
+      this.replace(id, null);
+      return { linkedTo: patch.linkTo };
+    }
+    this.replace(id, { ...card, ...(patch.title ? { title: patch.title } : {}), ...(patch.status ? { sourceStatus: patch.status, sourceState: patch.status } : {}) });
+    return {};
+  }
+
+  async mergeRequests(): Promise<MergeRequestsResponse> {
+    return mockMergeRequests(this.now());
+  }
+
+  async mrComments(id: string): Promise<Awaited<ReturnType<BoardApi['mrComments']>>> {
+    const mr = mockMergeRequests(this.now()).mergeRequests.find((m) => m.id === id);
+    if (!mr) throw new Error('MR não encontrado');
+    return {
+      mr: { id, ref: mr.ref, title: mr.title, url: mr.url, status: mr.status },
+      comments: [{ author: 'Bruno Lima', at: iso(this.now(), 2), format: 'markdown', content: 'Faltou cobrir o caso sem categoria.', context: 'src/catalogo.ts:42', status: 'active' }],
+      fetchedAt: iso(this.now(), 0.1),
+      cached: true,
+    };
+  }
+
+  async syncStatus(): Promise<SyncStatusResponse> {
+    const running = this.syncing;
+    return { ...this.status, running: running.length > 0, sources: this.status.sources.map((s) => ({ ...s, running: running.includes(s.id) })) };
+  }
+
+  /** Um sync de mentira: demora um pouco, o GitLab falha de novo e o resto passa. */
+  async sync(sources?: SyncSourceId[]): Promise<SyncResult> {
+    const ids = sources?.length ? sources : this.status.sources.filter((s) => !s.id.startsWith('p:')).map((s) => s.id);
+    this.syncing = ids;
+    this.changed();
+    await wait(this.syncMs);
+    const at = new Date(this.now()).toISOString();
+    const results: SyncResult['results'] = ids.map((id) => {
+      if (id === 'gitlab') return { id, ok: false, error: this.status.sources.find((s) => s.id === id)?.last?.error ?? 'falhou' };
+      return { id, ok: true, count: this.board.cards.filter((c) => c.source === id).length };
+    });
+    this.status = {
+      ...this.status,
+      sources: this.status.sources.map((s) => {
+        const r = results.find((x) => x.id === s.id);
+        return r ? { ...s, last: { startedAt: at, finishedAt: at, ok: r.ok, error: r.ok ? null : (r.error ?? null) }, lastOkAt: r.ok ? at : s.lastOkAt } : s;
+      }),
+    };
+    this.syncing = [];
+    this.bump();
+    return { ok: results.every((r) => r.ok), results };
+  }
+
+  async settings(): Promise<BoardSettingsResponse> {
+    return mockSettings(this.now(), this.board);
+  }
+
+  async saveSettings(update: Parameters<BoardApi['saveSettings']>[0]): Promise<BoardSettingsResponse> {
+    if (update.localStatusOptions) {
+      this.board = { ...this.board, localStatusOptions: update.localStatusOptions };
+      this.bump();
+    }
+    if (update.autoSync !== undefined) this.status = { ...this.status, autoSync: update.autoSync };
+    return { ...mockSettings(this.now(), this.board), autoSync: this.status.autoSync };
+  }
+
+  async scanRepos(): Promise<unknown> {
+    return { root: REPOS_ROOT, count: this.board.repoFolders.length };
+  }
+
+  async storage(): Promise<Awaited<ReturnType<BoardApi['storage']>>> {
+    return mockSettings(this.now(), this.board).storage;
+  }
+
+  async storageCleanup(): Promise<unknown> {
+    return { deleted: 0, skipped: 0 };
+  }
+
+  async storageVacuum(): Promise<unknown> {
+    return { before: 1_480_000, after: 1_210_000 };
+  }
+
+  async plugins(): Promise<BoardPluginInfo[]> {
+    return [MOCK_PLUGIN_INFO];
+  }
+
+  /** As rotas do plugin de demonstração: GET /hours devolve os minutos do dia. */
+  async plugin<T = unknown>(id: string, method: string, path: string): Promise<T> {
+    if (id !== MOCK_PLUGIN_ID || method.toUpperCase() !== 'GET' || !path.startsWith('/hours')) throw new Error('rota desconhecida');
+    const minutes = this.board.cards.reduce((sum, c) => sum + (((c.plugins?.[MOCK_PLUGIN_ID] as { minutes?: number } | undefined)?.minutes ?? 0) || 0), 0);
+    return { minutes, goal: 480 } as T;
+  }
+
+  /** O resumo que o servidor poria no snapshot. */
+  summary(): BoardSummary {
+    const cards = this.board.cards.filter((c) => !c.hiddenUnlessFiltered);
+    const counts = Object.fromEntries(SOURCE_STATUSES.map((s) => [s, cards.filter((c) => c.sourceStatus === s).length])) as Record<SourceStatus, number>;
+    const doing = cards.filter((c) => c.sourceStatus === 'doing');
+    const room = (c: BoardCard) => ({ id: c.id, ref: c.ref, title: c.title, source: c.source, sourceStatus: c.sourceStatus, claude: c.local.claude });
+    const rooms: BoardSummary['rooms'] = {};
+    for (const c of doing) if (c.repoPath) (rooms[c.repoPath] ??= []).length < 3 && rooms[c.repoPath].push(room(c));
+    return {
+      rev: this.rev,
+      syncing: this.syncing.length > 0,
+      syncingSources: this.syncing,
+      lastSyncAt: this.status.sources.map((s) => s.lastOkAt).filter((v): v is string => !!v).sort().pop() ?? null,
+      counts,
+      rooms,
+      lobby: doing.slice(0, 3).map(room),
+      pluginsRev: MOCK_PLUGIN_INFO.rev,
+    };
+  }
+}
+
+interface DemoExtras {
+  minutes?: number;
+  deployed?: boolean;
+}
+const extrasOf = (v: unknown): DemoExtras => (v && typeof v === 'object' ? (v as DemoExtras) : {});
+
+/**
+ * O plugin de demonstração: "horas" de mentira por card. Escrito como um plugin de verdade (só usa o `ctx`), para
+ * exercitar cada ponto da API: etiquetas no card e no filho, campo no modal, faixa do topo, uma aba e os pontos dos MRs.
+ */
+export const mockPluginFactory: BoardClientPluginFactory = (ctx) => {
+  const sumOf = (minutes: number | undefined) => (minutes && minutes > 0 ? minutes : 0);
+  return {
+    locales: {
+      en: { 'Horas: {0}': 'Hours: {0}', 'Horas em {0}: {1} de {2}': 'Hours on {0}: {1} of {2}', 'Dia anterior': 'Previous day', 'Dia seguinte': 'Next day', Hoje: 'Today', 'Resumo das horas': 'Hours summary', 'Em produção': 'In production', 'Só em produção': 'In production only', 'Horas do card': 'Card hours', 'Ver o pipeline': 'View the pipeline', 'Aguardando publicação': 'Waiting for release', Publicado: 'Released', 'Sincronizar horas': 'Sync hours' },
+      es: { 'Horas: {0}': 'Horas: {0}', 'Horas em {0}: {1} de {2}': 'Horas el {0}: {1} de {2}', 'Dia anterior': 'Día anterior', 'Dia seguinte': 'Día siguiente', Hoje: 'Hoy', 'Resumo das horas': 'Resumen de horas', 'Em produção': 'En producción', 'Só em produção': 'Solo en producción', 'Horas do card': 'Horas de la tarjeta', 'Ver o pipeline': 'Ver el pipeline', 'Aguardando publicação': 'Esperando publicación', Publicado: 'Publicado', 'Sincronizar horas': 'Sincronizar horas' },
+      fr: { 'Horas: {0}': 'Heures : {0}', 'Horas em {0}: {1} de {2}': 'Heures le {0} : {1} sur {2}', 'Dia anterior': 'Jour précédent', 'Dia seguinte': 'Jour suivant', Hoje: "Aujourd'hui", 'Resumo das horas': 'Résumé des heures', 'Em produção': 'En production', 'Só em produção': 'En production uniquement', 'Horas do card': 'Heures de la carte', 'Ver o pipeline': 'Voir le pipeline', 'Aguardando publicação': 'En attente de publication', Publicado: 'Publié', 'Sincronizar horas': 'Synchroniser les heures' },
+    },
+    cardTags(card, extras) {
+      // As horas do card e as dos filhos (a história soma as tarefas dela).
+      const total = sumOf(extrasOf(extras).minutes) + card.children.reduce((sum, c) => sum + sumOf(extrasOf(c.plugins?.[ctx.id]).minutes), 0);
+      return total ? [{ text: ctx.tr('Horas: {0}', [ctx.formatMinutes(total)]), color: 'cyan' }] : [];
+    },
+    childTags(_child, extras) {
+      const minutes = sumOf(extrasOf(extras).minutes);
+      return minutes ? [{ text: ctx.formatMinutes(minutes), color: 'cyan' }] : [];
+    },
+    cardFields(_card, extras) {
+      const minutes = sumOf(extrasOf(extras).minutes);
+      return minutes ? [{ label: ctx.tr('Horas do card'), value: ctx.formatMinutes(minutes) }] : [];
+    },
+    headerBar(header) {
+      const total = ctx.cards().reduce((sum, c) => sum + sumOf(extrasOf(c.plugins?.[ctx.id]).minutes), 0);
+      const move = (days: number) => {
+        const [y, m, d] = header.day.split('-').map(Number);
+        const next = new Date(y, m - 1, d + days);
+        const key = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+        header.setDay(key === ctx.today() ? null : key);
+      };
+      const day = header.day === ctx.today() ? ctx.tr('Hoje') : header.day.split('-').reverse().join('/');
+      return ctx.h(
+        'div',
+        { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+        ctx.button('‹', () => move(-1), { small: true }),
+        ctx.h('span', { text: ctx.tr('Horas em {0}: {1} de {2}', [day, ctx.formatMinutes(total), ctx.formatMinutes(480)]) }),
+        ctx.button('›', () => move(1), { small: true }),
+        ctx.tag({ text: `${Math.round((total / 480) * 100)}%`, color: total >= 480 ? 'green' : 'gold' }),
+      );
+    },
+    panels: [
+      {
+        id: 'resumo',
+        label: 'Horas (demo)',
+        mount(root) {
+          const list = ctx.h('ul', { style: { display: 'grid', gap: '6px', margin: '0', padding: '0', listStyle: 'none' } });
+          const draw = () => {
+            list.replaceChildren(
+              ...ctx
+                .cards()
+                .filter((c) => sumOf(extrasOf(c.plugins?.[ctx.id]).minutes))
+                .map((c) =>
+                  ctx.h(
+                    'li',
+                    { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+                    ctx.tag({ text: ctx.formatMinutes(sumOf(extrasOf(c.plugins?.[ctx.id]).minutes)), color: 'cyan' }),
+                    ctx.button(c.ref, () => ctx.openCard(c.id), { small: true }),
+                    ctx.h('span', { text: c.title }),
+                  ),
+                ),
+            );
+          };
+          draw();
+          const off = ctx.onChange(draw);
+          root.append(ctx.h('h3', { text: ctx.tr('Resumo das horas') }), list, ctx.button(ctx.tr('Sincronizar horas'), () => void ctx.sync('horas').then(() => ctx.refresh()), { primary: true }));
+          return off;
+        },
+      },
+    ],
+    mrStatus(mr, extras) {
+      if (mr.status !== 'merged') return null;
+      return extrasOf(extras).deployed ? { text: ctx.tr('Publicado'), color: 'green', pending: false } : { text: ctx.tr('Aguardando publicação'), color: 'gold', pending: true, order: 1 };
+    },
+    mrTags(_mr, extras) {
+      return extrasOf(extras).deployed ? [{ text: ctx.tr('Em produção'), color: 'green' }] : [];
+    },
+    mrFields(mr) {
+      return [{ label: 'Pipeline', value: { text: `#${mr.ref.replace(/\D/g, '')}`, href: `${mr.url}/pipelines` } }];
+    },
+    mrActions(mr) {
+      return [{ label: ctx.tr('Ver o pipeline'), href: `${mr.url}/pipelines` }];
+    },
+    mrFilters: [{ id: 'producao', label: 'Só em produção', count: true, match: (_mr, extras) => !!extrasOf(extras).deployed }],
+  };
+};

@@ -1,0 +1,1816 @@
+/* Fork (Board): a tela do quadro de cards (client/src/board/).
+   A moldura da tela (abas, botões, filtros, janelas) segue os painéis escuros do Habblaud e as variáveis --ui-*.
+   O quadro em si é pixel art: uma ardósia com moldura de madeira, uma plaquinha no topo de cada coluna e os cards
+   como folhas de papel pregadas. Os sprites são feitos em código (board/sprites.ts) em 1x e chegam aqui como
+   variáveis --bd-spr-*; o CSS amplia 2x com `image-rendering: pixelated` (1 px do sprite = 2 px de tela).
+   As cores das etiquetas, do papel e das faixas saem de board/palette.ts (regras injetadas num <style>).
+   A fonte de pixels (--font-px) fica só nas placas das colunas, em minúsculas e sem dígitos. */
+
+/* ------------------------------------------------------------------ a tela */
+
+.bd-screen {
+  position: fixed;
+  inset: var(--top-h) 0 0 0;
+  /* Acima do terminal (46) e dos avisos de conexão; abaixo dos toasts (50) e da barra do topo (55). */
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #12151d;
+  color: var(--ui-text);
+  font: 13px/1.4 var(--font-ui);
+  --bd-px: 2px;
+}
+
+.bd-screen:focus {
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ faixa de abas */
+
+.bd-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 8px 0 12px;
+  background: var(--ui-bg-solid);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.bd-tabs__list {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-self: stretch;
+}
+
+.bd-tabs__list::-webkit-scrollbar {
+  display: none;
+}
+
+.bd-tabs__spacer {
+  flex: 1;
+}
+
+.bd-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  min-height: 42px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.bd-tab:hover {
+  color: var(--ui-text);
+  background: var(--ui-bg-soft);
+}
+
+.bd-tab.is-on {
+  color: var(--ui-accent);
+}
+
+/* O marcador da aba escolhida: uma barra em degrau, como um sublinhado de pixels. */
+.bd-tab.is-on::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 4px;
+  background: var(--ui-accent);
+  clip-path: polygon(2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px, 100% 100%, 0 100%, 0 2px, 2px 2px);
+}
+
+.ui-root .bd-tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.bd-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  font: 700 10.5px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: #0e1320;
+  background: var(--ui-accent);
+}
+
+.bd-tabs__readonly {
+  flex: none;
+}
+
+.bd-tabpanel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+/* O painel de um plugin: o conteúdo é dele, a margem é da tela. */
+.bd-tabpanel[data-tab^='p.'] {
+  padding: 12px 14px;
+}
+
+/* ------------------------------------------------------------------ etiquetas */
+
+.bd-tag {
+  --tg-fg: #c3cbdb;
+  --tg-bg: #262b38;
+  --tg-line: #4a5266;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 18px;
+  /* A borda é feita de quatro sombras: os cantos ficam em degrau (um pixel a menos em cada um). */
+  margin: 1px;
+  padding: 0 6px;
+  font: 600 11px/16px var(--font-ui);
+  color: var(--tg-fg);
+  background: var(--tg-bg);
+  box-shadow:
+    0 -1px 0 0 var(--tg-line),
+    0 1px 0 0 var(--tg-line),
+    -1px 0 0 0 var(--tg-line),
+    1px 0 0 0 var(--tg-line);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* A camada local (só existe aqui, nunca na fonte): borda tracejada. */
+.bd-tag.is-dashed {
+  margin: 0;
+  border: 1px dashed var(--tg-fg);
+  box-shadow: none;
+  background: transparent;
+}
+
+.bd-paper .bd-tag.is-dashed {
+  background: color-mix(in srgb, var(--tg-bg) 55%, transparent);
+}
+
+.bd-tag__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bd-tag__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.bd-tag__icon svg {
+  width: auto;
+  height: 10px;
+}
+
+.bd-tag--btn {
+  cursor: pointer;
+}
+
+.ui-root .bd-tag--btn {
+  font: 600 11px/16px var(--font-ui);
+  color: var(--tg-fg);
+  background: var(--tg-bg);
+}
+
+.ui-root .bd-tag--btn.is-dashed {
+  background: transparent;
+}
+
+.ui-root .bd-paper .bd-tag--btn.is-dashed {
+  background: color-mix(in srgb, var(--tg-bg) 55%, transparent);
+}
+
+.bd-tag--btn:hover {
+  filter: brightness(1.12);
+}
+
+.bd-paper .bd-tag--btn:hover {
+  filter: brightness(0.94);
+}
+
+.bd-tag--xs {
+  min-height: 16px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  line-height: 14px;
+}
+
+.bd-tag--prio {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ o selo do agente (um robozinho) */
+
+.bd-agent {
+  --ag: 18px;
+  flex: none;
+  width: var(--ag);
+  height: var(--ag);
+  background-repeat: no-repeat;
+  background-size: auto var(--ag);
+  background-position: 0 0;
+  image-rendering: pixelated;
+}
+
+.bd-agent--working {
+  background-image: var(--bd-spr-agent-working);
+  animation: bd-agent-4 0.9s steps(4) infinite;
+}
+
+.bd-agent--waiting {
+  background-image: var(--bd-spr-agent-waiting);
+  animation: bd-agent-2 1.2s steps(2) infinite;
+}
+
+.bd-agent--done {
+  background-image: var(--bd-spr-agent-done);
+}
+
+.bd-agent--failed {
+  background-image: var(--bd-spr-agent-failed);
+}
+
+@keyframes bd-agent-4 {
+  to {
+    background-position-x: calc(var(--ag) * -4);
+  }
+}
+
+@keyframes bd-agent-2 {
+  to {
+    background-position-x: calc(var(--ag) * -2);
+  }
+}
+
+.bd-tag--agent {
+  padding-left: 2px;
+  min-height: 20px;
+}
+
+.bd-tag--xs .bd-agent {
+  display: none;
+}
+
+.bd-tag--xs.bd-tag--agent {
+  padding-left: 4px;
+  min-height: 16px;
+}
+
+.bd-tag--notes.is-busy .bd-tag__icon {
+  animation: bd-blink 1s steps(2, jump-none) infinite;
+}
+
+@keyframes bd-blink {
+  to {
+    opacity: 0.25;
+  }
+}
+
+/* ------------------------------------------------------------------ botões e campos (a cara dos do Habblaud) */
+
+.ui-root .bd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-bg-soft);
+  font: 500 12px/1.2 var(--font-ui);
+  color: var(--ui-text);
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.ui-root .bd-btn:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+  border-color: rgba(160, 176, 210, 0.36);
+}
+
+.ui-root .bd-btn:disabled {
+  opacity: 0.55;
+}
+
+.bd-btn__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ui-muted);
+}
+
+.bd-btn__icon svg {
+  width: auto;
+  height: 12px;
+}
+
+.ui-root .bd-btn--primary {
+  background: #2f7fd1;
+  border-color: #58a6f2;
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+}
+
+.ui-root .bd-btn--primary:hover:not(:disabled) {
+  background: #3a8ee3;
+  border-color: #7dbdfa;
+}
+
+.bd-btn--primary .bd-btn__icon {
+  color: #fff;
+}
+
+.ui-root .bd-btn--danger {
+  background: #a83232;
+  border-color: #d96a6a;
+  color: #fff;
+  font-weight: 600;
+}
+
+.ui-root .bd-btn--danger:hover:not(:disabled) {
+  background: #bb3c3c;
+  border-color: #e98686;
+}
+
+.ui-root .bd-btn--sm {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.ui-root .bd-btn.is-on {
+  border-color: rgba(124, 200, 255, 0.55);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+.bd-btn.is-on .bd-btn__icon {
+  color: var(--ui-accent);
+}
+
+.bd-input {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line-strong);
+  background: rgba(0, 0, 0, 0.26);
+  color: var(--ui-text);
+  font: 13px/1.3 var(--font-ui);
+}
+
+.bd-input::placeholder {
+  color: var(--ui-faint);
+}
+
+.bd-input:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 0;
+  border-color: transparent;
+}
+
+.bd-input[aria-invalid='true'] {
+  border-color: var(--lv-crit);
+}
+
+.bd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bd-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.bd-field__hint {
+  font-size: 11.5px;
+  color: var(--ui-faint);
+}
+
+.ui-root .bd-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line-strong);
+  background: rgba(0, 0, 0, 0.26);
+  color: var(--ui-text);
+  font: 13px/1.3 var(--font-ui);
+  text-align: left;
+}
+
+.ui-root .bd-select:hover {
+  border-color: rgba(160, 176, 210, 0.36);
+}
+
+.ui-root .bd-select.is-empty {
+  color: var(--ui-faint);
+}
+
+.ui-root .bd-select[aria-expanded='true'] {
+  border-color: rgba(124, 200, 255, 0.55);
+}
+
+.bd-select__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bd-select__chevron {
+  flex: none;
+  color: var(--ui-muted);
+}
+
+.bd-select__chevron svg {
+  width: auto;
+  height: 8px;
+}
+
+/* Seletor de segmentos */
+.bd-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line-strong);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.ui-root .bd-seg__btn {
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font: 500 12px/1.2 var(--font-ui);
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.ui-root .bd-seg__btn:hover {
+  color: var(--ui-text);
+}
+
+.ui-root .bd-seg__btn[aria-checked='true'] {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+/* Caixa de marcar: um quadrado de pixels com o "visto" em degraus. */
+.bd-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  font-size: 12px;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.bd-check__box {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 2px solid var(--ui-muted);
+  background: rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+.bd-check__box:checked {
+  border-color: var(--ui-accent);
+  background:
+    linear-gradient(var(--ui-accent), var(--ui-accent)) 2px 6px / 2px 2px no-repeat,
+    linear-gradient(var(--ui-accent), var(--ui-accent)) 4px 8px / 2px 2px no-repeat,
+    linear-gradient(var(--ui-accent), var(--ui-accent)) 6px 6px / 2px 2px no-repeat,
+    linear-gradient(var(--ui-accent), var(--ui-accent)) 8px 4px / 2px 2px no-repeat,
+    linear-gradient(var(--ui-accent), var(--ui-accent)) 10px 2px / 2px 2px no-repeat,
+    rgba(124, 200, 255, 0.12);
+  background-origin: border-box;
+}
+
+.bd-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bd-form-error {
+  font-size: 12px;
+  color: #ff9a9a;
+}
+
+/* ------------------------------------------------------------------ menus e listas (popover) */
+
+.bd-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 60;
+  min-width: 180px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(60vh, 440px);
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--ui-bg-solid);
+  border: 1px solid var(--ui-line-strong);
+  box-shadow: 0 18px 44px rgba(5, 7, 12, 0.6);
+  color: var(--ui-text);
+  font: 13px/1.4 var(--font-ui);
+}
+
+.bd-pop:not(:popover-open):not(.is-open) {
+  display: none;
+}
+
+.bd-menu,
+.bd-pick__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bd-menu__sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--ui-line);
+}
+
+.bd-menu__heading,
+.bd-pick__heading {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ui-faint);
+}
+
+.ui-root .bd-menu__item,
+.ui-root .bd-pick__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font: 13px/1.3 var(--font-ui);
+  color: var(--ui-text);
+  text-decoration: none;
+  text-align: left;
+}
+
+.ui-root .bd-menu__item:hover:not(:disabled),
+.ui-root .bd-pick__item:hover,
+.ui-root .bd-menu__item:focus-visible,
+.ui-root .bd-pick__item:focus-visible {
+  background: var(--ui-bg-hover);
+}
+
+.ui-root .bd-menu__item:focus-visible,
+.ui-root .bd-pick__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.ui-root .bd-menu__item:disabled {
+  color: var(--ui-faint);
+}
+
+.ui-root .bd-menu__item.is-danger:not(:disabled) {
+  color: #ff9a9a;
+}
+
+.bd-menu__mark,
+.bd-pick__mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  color: var(--ui-muted);
+}
+
+.bd-menu__mark svg,
+.bd-pick__mark svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-menu__item[aria-checked='true'] .bd-menu__mark,
+.bd-pick__item.is-on .bd-pick__mark {
+  color: var(--ui-accent);
+}
+
+.bd-pick__item:not(.is-on) .bd-pick__mark svg {
+  visibility: hidden;
+}
+
+.bd-pick__item.is-on {
+  color: var(--ui-accent);
+}
+
+.bd-menu__label,
+.bd-pick__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.bd-pick__empty {
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.bd-pick__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 2px 2px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.bd-panel {
+  padding: 8px 10px;
+  min-width: 240px;
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ janelas */
+
+.bd-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(88vh, 860px);
+  padding: 0;
+  border-radius: 14px;
+  background: var(--ui-bg-solid);
+  border: 1px solid var(--ui-line-strong);
+  box-shadow: 0 30px 80px rgba(5, 7, 12, 0.6);
+  color: var(--ui-text);
+  font: 13px/1.45 var(--font-ui);
+  overflow: hidden;
+}
+
+.bd-dialog--sm {
+  width: min(420px, calc(100vw - 24px));
+}
+
+.bd-dialog--lg {
+  width: min(880px, calc(100vw - 24px));
+}
+
+.bd-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: ui-dialog-in 0.28s var(--ease);
+}
+
+.bd-dialog::backdrop {
+  background: rgba(8, 10, 16, 0.55);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.bd-dialog__head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 12px 10px 18px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.bd-dialog__title {
+  min-width: 0;
+  padding-top: 3px;
+  font: 700 16px/1.3 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+.bd-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 16px;
+}
+
+.bd-dialog__foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.bd-dialog__foot:empty {
+  display: none;
+}
+
+.bd-dialog__text {
+  font-size: 13px;
+  color: var(--ui-text);
+}
+
+.bd-dialog__text--muted {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.bd-wip {
+  color: var(--ui-muted);
+}
+
+/* ------------------------------------------------------------------ "nada aqui" e avisos */
+
+.bd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(560px, calc(100% - 28px));
+  margin: 28px auto;
+  padding: 22px 20px;
+  border: 1px dashed var(--ui-line-strong);
+  border-radius: var(--radius);
+  background: var(--ui-bg-soft);
+  text-align: center;
+}
+
+.bd-empty__text {
+  font-size: 13px;
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+
+.bd-empty.bd-wip .bd-empty__text {
+  color: var(--ui-muted);
+}
+
+.bd-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.bd-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 14px 8px;
+  padding: 6px 10px;
+  border: 1px solid #8a5a34;
+  border-radius: var(--radius-sm);
+  background: #3a2a1e;
+  color: #ffcf9c;
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ aba Quadro: cabeçalho */
+
+.bd-quadro {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.bd-quadro__head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 18px;
+  padding: 10px 14px 8px;
+}
+
+.bd-filter {
+  flex: 1 1 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bd-filter__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bd-filter__row--view {
+  gap: 6px 14px;
+}
+
+.bd-filter__search {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 400px;
+  min-width: 0;
+}
+
+.bd-filter__search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ui-faint);
+  pointer-events: none;
+}
+
+.bd-filter__search-icon svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-filter__search-input {
+  padding-left: 30px;
+}
+
+.bd-filter__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bd-filter__label {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.bd-filter__spacer {
+  flex: 1;
+}
+
+.bd-filter__count {
+  font-size: 12px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bd-filter-dialog .bd-dialog__body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+  overflow: visible;
+}
+
+.bd-filter-dialog .bd-check {
+  grid-column: 1 / -1;
+}
+
+/* ------------------------------------------------------------------ controles do sync */
+
+.bd-sync {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.bd-sync__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ui-root .bd-sync-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg-soft);
+  font: 500 11.5px/1.2 var(--font-ui);
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.ui-root .bd-sync-src:hover,
+.ui-root .bd-sync-src[aria-expanded='true'] {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text);
+}
+
+/* O ponto de estado é um quadrado, como os do escritório. */
+.bd-sync-src__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--st-offline);
+}
+
+.bd-sync-src.is-ok .bd-sync-src__dot {
+  background: var(--lv-ok);
+}
+
+.ui-root .bd-sync-src.is-failed {
+  border-color: #8a3c44;
+  background: #3a1f25;
+  color: #ff9a9a;
+}
+
+.bd-sync-src.is-failed .bd-sync-src__dot {
+  background: var(--lv-crit);
+}
+
+.bd-sync-src.is-running .bd-sync-src__dot {
+  background: var(--ui-accent);
+  animation: bd-blink 0.8s steps(2, jump-none) infinite;
+}
+
+.bd-sync__btn.is-busy .bd-btn__icon {
+  animation: bd-blink 0.8s steps(2, jump-none) infinite;
+}
+
+.bd-sync__next {
+  font-size: 11.5px;
+  color: var(--ui-faint);
+  white-space: nowrap;
+}
+
+.bd-sync-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 320px;
+  font-size: 12px;
+}
+
+.bd-sync-info__title {
+  font: 700 13px/1.3 var(--font-ui);
+}
+
+.bd-sync-info__error {
+  color: #ff9a9a;
+  overflow-wrap: anywhere;
+}
+
+.bd-sync-info__note {
+  color: var(--ui-muted);
+}
+
+/* ------------------------------------------------------------------ faixa dos plugins e avisos */
+
+.bd-quadro__bars {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 8px;
+}
+
+.bd-quadro__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-soft);
+  font-size: 12px;
+}
+
+.bd-quadro__bar > * {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bd-quadro__notice {
+  flex: none;
+}
+
+.bd-quadro__notice .bd-empty {
+  margin: 4px auto 12px;
+}
+
+.bd-quadro__loading {
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--ui-muted);
+}
+
+/* ------------------------------------------------------------------ a ardósia com moldura de madeira */
+
+.bd-wall {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  margin: 0 12px 12px;
+  /* Sem os sprites: uma borda lisa de madeira. */
+  border: 10px solid #8f6238;
+  background-color: var(--bd-slate, #2b443c);
+  image-rendering: pixelated;
+}
+
+.has-sprites .bd-wall {
+  border-color: transparent;
+  border-image: var(--bd-spr-frame) 5 / 10px / 0 stretch;
+  background-image: var(--bd-spr-slate);
+  background-size: 64px 64px;
+}
+
+.bd-columns {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(227, 233, 223, 0.35) transparent;
+}
+
+.bd-col {
+  /* Cinco colunas cabem em 1280 px sem rolar para o lado. */
+  flex: 1 0 236px;
+  max-width: 460px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Entre as colunas, um risco de giz. */
+.bd-col + .bd-col {
+  border-left: 2px dashed rgba(227, 233, 223, 0.16);
+}
+
+.bd-col__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px 6px 10px;
+}
+
+/* A plaquinha de madeira com o nome da coluna (o sprite tem 16x13: 32x26 na tela, com as pontas fixas). */
+.bd-plate {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 2px 2px;
+  border-style: solid;
+  border-color: #2b3245;
+  border-width: 0 12px;
+  background: #d2a467;
+  color: var(--bd-plate-ink, #2c1d0e);
+  font: 600 15px/24px var(--font-px);
+  letter-spacing: 0.01em;
+  text-transform: lowercase;
+  white-space: nowrap;
+  image-rendering: pixelated;
+}
+
+.has-sprites .bd-plate {
+  border-color: transparent;
+  background: none;
+  border-image: var(--bd-spr-plate) 0 6 fill / 0 12px / 0 stretch;
+}
+
+/* Rótulo com dígito (ou "C" maiúsculo) não cabe na fonte de pixels: vai na fonte comum. */
+.bd-plate.is-plain {
+  font: 700 12.5px/24px var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.bd-plate__text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* O número de cards, escrito a giz (na cor do status, quando a coluna é de um status local com cor). */
+.bd-col__count {
+  flex: none;
+  min-width: 22px;
+  padding: 0 5px;
+  border: 2px solid rgba(227, 233, 223, 0.5);
+  font: 700 12px/18px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--bd-chalk, #e3e9df);
+}
+
+.bd-col__count.is-colored {
+  border-color: var(--tg-fg);
+  color: var(--tg-fg);
+}
+
+.bd-col__note {
+  flex: none;
+  font: 600 11px/1.2 var(--font-ui);
+  color: rgba(227, 233, 223, 0.8);
+  white-space: nowrap;
+}
+
+.bd-col__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 14px 16px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(227, 233, 223, 0.35) transparent;
+}
+
+.bd-col__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bd-col__empty {
+  margin-top: 4px;
+  padding: 14px 8px;
+  border: 2px dashed rgba(227, 233, 223, 0.22);
+  text-align: center;
+  font-size: 12px;
+  color: rgba(227, 233, 223, 0.78);
+}
+
+/* ------------------------------------------------------------------ o card: uma folha de papel pregada */
+
+.bd-card {
+  --paper: #f3efe4;
+  --ink: #232836;
+  --ink-muted: #545a6b;
+  --strip: #566074;
+  --strip-edge: #3c4456;
+  --strip-ink: #fff;
+  position: relative;
+  min-width: 0;
+  /* Sem os sprites: papel liso com o contorno. */
+  border: 2px solid var(--bd-outline, #2b3245);
+  padding: 4px 4px 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 12.5px/1.4 var(--font-ui);
+  image-rendering: pixelated;
+}
+
+/* Com os sprites: o papel é um border-image de 9 fatias (14x14 no sprite). A borda de 6 px é o contorno, a luz e
+   uma fileira de papel; a fatia da direita e a de baixo (14 px) trazem a dobra do canto e a sombra em degrau, que
+   fica 4 px para fora da caixa. */
+.has-sprites .bd-card {
+  border: 6px solid transparent;
+  padding: 0 0 4px;
+  background: none;
+  border-image-source: var(--paper-img);
+  border-image-slice: 3 7 7 3 fill;
+  border-image-width: 6px 14px 14px 6px;
+  border-image-outset: 0 4px 4px 0;
+  border-image-repeat: stretch;
+}
+
+.bd-paper--white {
+  --paper-img: var(--bd-spr-paper-white);
+}
+
+.bd-paper--white.is-warn {
+  --paper-img: var(--bd-spr-paper-white-warn);
+}
+
+.bd-paper--yellow {
+  --paper-img: var(--bd-spr-paper-yellow);
+}
+
+.bd-paper--yellow.is-warn {
+  --paper-img: var(--bd-spr-paper-yellow-warn);
+}
+
+.bd-paper--blue {
+  --paper-img: var(--bd-spr-paper-blue);
+}
+
+.bd-paper--blue.is-warn {
+  --paper-img: var(--bd-spr-paper-blue-warn);
+}
+
+.bd-card.is-warn:not(.has-sprites *) {
+  border-color: var(--bd-warn, #ef8a1d);
+}
+
+/* Passar o mouse levanta a folha um degrau (sem transição: é pixel art). */
+.bd-card:hover {
+  transform: translate(-2px, -2px);
+}
+
+.bd-card:has(.bd-card__open:focus-visible) {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 3px;
+}
+
+.ui-root .bd-card__open:focus-visible {
+  outline: none;
+}
+
+/* O alfinete do card fixado, no meio do topo, por cima da faixa. */
+.bd-card__pin {
+  position: absolute;
+  z-index: 2;
+  top: -14px;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 18px;
+  background: var(--bd-spr-pin, none) 0 0 / 18px 18px no-repeat;
+  pointer-events: none;
+}
+
+/* A faixa da fonte: encosta no contorno (cobre a luz e a fileira de papel da borda). */
+.bd-card__strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  margin: -4px -4px 6px;
+  padding: 0 2px 2px 6px;
+  background: var(--strip);
+  box-shadow: inset 0 -2px 0 var(--strip-edge);
+  color: var(--strip-ink);
+}
+
+.ui-root .bd-card__origin {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+  font: 700 11px/1.2 var(--font-ui);
+  color: var(--strip-ink);
+}
+
+.bd-card__origin:hover .bd-card__origin-text {
+  text-decoration: underline;
+}
+
+.ui-root .bd-card__origin:focus-visible,
+.ui-root .bd-card__tool:focus-visible {
+  outline-color: var(--strip-ink);
+  outline-offset: -2px;
+  border-radius: 0;
+}
+
+.bd-card__origin-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.bd-card__origin-icon svg {
+  width: auto;
+  height: 10px;
+}
+
+.bd-card__origin-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bd-card__tools {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ui-root .bd-card__tool {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  border-radius: 0;
+  color: var(--strip-ink);
+  background: none;
+}
+
+.ui-root .bd-card__tool:hover,
+.ui-root .bd-card__tool[aria-expanded='true'] {
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--strip-ink);
+}
+
+.bd-card__tool svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 4px 0 2px;
+  min-width: 0;
+}
+
+.bd-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bd-card__ref {
+  flex: none;
+  font: 700 11.5px/1.3 var(--font-mono);
+  color: var(--ink);
+}
+
+.bd-card__type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.bd-card__title {
+  font: 600 13px/1.35 var(--font-ui);
+}
+
+/* O título é o botão que abre os detalhes; a área dele cobre a folha toda (as outras peças clicáveis ficam por
+   cima, com z-index). */
+.ui-root .bd-card__open {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.bd-card__open::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.bd-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bd-card__row > .bd-tag--btn,
+.bd-kids,
+.bd-card__row > a {
+  position: relative;
+  z-index: 1;
+}
+
+.bd-card__where:empty,
+.bd-card__extras:empty {
+  display: none;
+}
+
+/* As tags da fonte: etiquetas de papel, discretas. */
+.bd-label {
+  max-width: 100%;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  font: 500 10.5px/15px var(--font-ui);
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bd-label--more {
+  border-style: dashed;
+}
+
+.bd-card__warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 11.5px/1.3 var(--font-ui);
+  color: #8a3a00;
+}
+
+.bd-card__warn svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-card__foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  /* A dobra do canto ocupa 10 px da ponta de baixo à direita. */
+  padding-right: 10px;
+}
+
+.bd-card__extras {
+  flex: 1;
+}
+
+.bd-card__pinned {
+  font: 700 10.5px/1.3 var(--font-ui);
+  color: #9c1c1c;
+}
+
+.bd-card__time {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* Checklist: "3/7" e uma barrinha em segmentos. */
+.bd-checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 11px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.bd-checks__icon svg {
+  display: block;
+  width: auto;
+  height: 10px;
+}
+
+.bd-checks__bar {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.bd-checks__bar i {
+  width: 4px;
+  height: 8px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.bd-checks__bar i.is-on {
+  background: #1b653a;
+}
+
+.bd-checks.is-complete {
+  color: #1b653a;
+}
+
+/* Os filhos da história: uma lista pautada dentro da folha. */
+.bd-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+  border-top: 2px dotted color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.bd-kids__head {
+  font: 700 10.5px/1.4 var(--font-ui);
+  color: var(--ink-muted);
+}
+
+.bd-kids__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bd-kids__list li + li {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.ui-root .bd-kid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 3px 4px 4px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.ui-root .bd-kid:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.ui-root .bd-kid:focus-visible,
+.ui-root .bd-kids__more:focus-visible,
+.ui-root .bd-paper .bd-tag--btn:focus-visible {
+  outline-color: #1f4f96;
+  outline-offset: 1px;
+  border-radius: 0;
+}
+
+.bd-kid.is-mine {
+  box-shadow: inset 2px 0 0 #53349a;
+  padding-left: 7px;
+}
+
+.bd-kid__line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bd-kid__ref {
+  flex: none;
+  font: 700 10.5px/1.3 var(--font-mono);
+}
+
+.bd-kid__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.bd-kid.is-done .bd-kid__title {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+.bd-kid__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.ui-root .bd-kids__more {
+  align-self: flex-start;
+  padding: 2px 4px;
+  font: 700 11px/1.3 var(--font-ui);
+  color: #1f4f96;
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------------------------ botão na barra do topo */
+
+.bd-topbtn {
+  position: relative;
+}
+
+.bd-topbtn__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  background: var(--ui-accent);
+  box-shadow: 0 0 0 2px #161a24;
+  animation: bd-blink 0.8s steps(2, jump-none) infinite;
+}
+
+/* ------------------------------------------------------------------ troca de coluna (tela estreita) */
+
+.bd-colnav {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bd-colnav::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-root .bd-colnav__btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-line-strong);
+  background: var(--ui-bg-soft);
+  font: 600 12px/1.2 var(--font-ui);
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.ui-root .bd-colnav__btn.is-on {
+  border-color: rgba(124, 200, 255, 0.55);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+.bd-colnav__count {
+  min-width: 18px;
+  padding: 0 4px;
+  background: rgba(255, 255, 255, 0.1);
+  font: 700 11px/16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--ui-text);
+}
+
+.bd-colnav__btn.is-empty .bd-colnav__count {
+  color: var(--ui-faint);
+}
+
+/* ------------------------------------------------------------------ telas estreitas */
+
+@media (max-width: 900px) {
+  /* A aba inteira rola (o cabeçalho sobe junto) e aparece uma coluna por vez. */
+  .bd-quadro {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .bd-quadro__head {
+    padding: 8px 10px 6px;
+  }
+
+  .bd-filter {
+    flex-basis: 100%;
+  }
+
+  .bd-filter__search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .bd-filter__label,
+  .bd-sync__next {
+    display: none;
+  }
+
+  .bd-sync {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
+  .bd-quadro__bars {
+    padding: 0 10px 8px;
+  }
+
+  .bd-colnav {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: 6px 10px;
+    background: #12151d;
+  }
+
+  .bd-wall {
+    flex: 1 0 auto;
+    margin: 0 6px 8px;
+  }
+
+  .bd-columns {
+    overflow: visible;
+  }
+
+  .bd-columns.is-single .bd-col {
+    flex: 1 1 auto;
+    max-width: none;
+    border-left: 0;
+  }
+
+  .bd-col__body {
+    overflow: visible;
+    padding: 4px 12px 14px 8px;
+  }
+
+  .bd-col__head {
+    padding: 8px 8px 4px;
+  }
+
+  .bd-filter-dialog .bd-dialog__body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .bd-card:hover {
+    transform: none;
+  }
+}
+
+/* Dedo em vez de mouse: alvos maiores na faixa do card e nas listas. */
+@media (pointer: coarse) {
+  .ui-root .bd-card__tool {
+    width: 34px;
+    height: 30px;
+  }
+
+  .ui-root .bd-card__origin {
+    min-height: 30px;
+  }
+
+  .ui-root .bd-menu__item,
+  .ui-root .bd-pick__item {
+    min-height: 40px;
+  }
+
+  .ui-root .bd-btn {
+    min-height: 36px;
+  }
+
+  .ui-root .bd-btn--sm {
+    min-height: 32px;
+  }
+
+  .ui-root .bd-seg__btn {
+    min-height: 32px;
+  }
+
+  .ui-root .bd-sync-src {
+    min-height: 32px;
+  }
+
+  .ui-root .bd-kid {
+    padding-top: 7px;
+    padding-bottom: 8px;
+  }
+
+  .bd-check {
+    min-height: 34px;
+  }
+}
+
+/* ------------------------------------------------------------------ menos movimento */
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-agent,
+  .bd-tag--notes.is-busy .bd-tag__icon,
+  .bd-sync-src.is-running .bd-sync-src__dot,
+  .bd-sync__btn.is-busy .bd-btn__icon,
+  .bd-topbtn__dot {
+    animation: none;
+  }
+
+  .bd-card:hover {
+    transform: none;
+  }
+}
