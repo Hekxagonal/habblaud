@@ -2,7 +2,7 @@
 // vez e guardada em cache por quem chama (ver art/index.ts).
 import { FURNITURE, type FurnitureKind } from '../api';
 import { trim, type BufFurniture } from '../core/sprite';
-import { blackboard } from './blackboard';
+import { blackboard, blackboardStand } from './blackboard';
 import * as C from './common';
 import * as G from './gym';
 import * as O from './office';
@@ -131,6 +131,8 @@ function build(kind: FurnitureKind, variant: string | undefined, state: number, 
       return C.bench();
     case 'bench_press':
       return G.benchPress(variant);
+    case 'blackboard_stand':
+      return blackboardStand(state);
   }
 }
 

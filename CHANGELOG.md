@@ -15,7 +15,8 @@ do meio (0.**3**.0).
 - **Móveis novos na arte: supino de academia e quadro negro.** O supino (`bench_press`, 2x2) tem banco, rack e barra
   com anilhas, com estofado vermelho, preto ou azul. O quadro negro (`blackboard`, parede, 2 tiles) tem moldura de
   madeira, bandeja com giz e quatro estados: vazio ou com 1, 2 ou 3 bilhetes pregados. Os dois aparecem na prévia da
-  arte (`client/art-preview.html`); nenhuma sala os usa ainda.
+  arte (`client/art-preview.html`); nenhuma sala os usa ainda. O quadro também existe de pé (`blackboard_stand`, 2x1), sobre duas
+  pernas de madeira, para lugares sem parede livre.
 
 ## [1.0.3] - 2026-10-16
 
