@@ -21,6 +21,7 @@ import type { SpawnFolder } from '../spawn/folders';
 import { AUDIO_BODY_MAX, type DictationService } from '../dictation/dictation';
 import type { DeliveryIndex } from '../deliveries/deliveries';
 import type { FileFetcher } from '../deliveries/fetcher';
+import type { BoardRoutes } from '../board/http'; // Fork (Board)
 import { HOST_WAIT_MS } from '../host-wait';
 
 export interface ApiDeps {
@@ -99,6 +100,11 @@ export interface ApiDeps {
    * conexão pelo loopback (nunca pela porta do celular). Ausente = HABBLAUD_IRIS=0: 404.
    */
   iris?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
+  /**
+   * Fork (Board): o quadro de cards (/api/board/*, server/board/http.ts; docs/board.md). Aqui só se calcula por onde a
+   * requisição chegou (BoardAccess); quem pode o quê é decidido lá, rota por rota. Ausente = HABBLAUD_BOARD=0: 404.
+   */
+  board?: BoardRoutes;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -721,6 +727,18 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else if (isRemote(req) || !isLoopbackHost(req.headers.host) || !isLoopbackAddress(req.socket.remoteAddress)) {
         sendJson(res, 403, { error: 'a ponte com a Iris só aceita o próprio computador (http://127.0.0.1)' });
       } else deps.iris(req, res, path);
+      return true;
+    }
+    if (path === '/api/board' || path.startsWith('/api/board/')) {
+      // Fork (Board): leitura pela página local ou pela porta do celular (com login); escrita só com Host local; as rotas
+      // da Iris, só pelo loopback. Na porta local, um Host que não é local (rede, DNS rebinding) não lê nem escreve.
+      if (!deps.board) {
+        req.resume();
+        sendJson(res, 404, { error: tr('rota desconhecida') });
+      } else {
+        const remote = isRemote(req);
+        deps.board(req, res, url, { remote, localHost: !remote && isLoopbackHost(req.headers.host), loopback: isLoopbackAddress(req.socket.remoteAddress) });
+      }
       return true;
     }
     if (deps.timeline?.(req, res, url)) return true;

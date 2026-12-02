@@ -5,6 +5,7 @@
 // Renomear/remover campos quebra servidor, mundo e UI ao mesmo tempo.
 
 import type { IrisInfo } from './iris';
+import type { BoardSummary } from './board'; // Fork (Board)
 import type { AppearanceParts } from './appearance';
 import type { WorldMeta } from './world/api';
 
@@ -341,6 +342,8 @@ export interface OfficeSnapshot {
   accounts: AccountInfo[];
   /** Fork: a Iris (shared/iris.ts). Ausente enquanto ela nunca ligou ou com HABBLAUD_IRIS=0. Nunca vai ao World. */
   iris?: IrisInfo;
+  /** Fork (Board): o resumo do quadro de cards (shared/board.ts; docs/board.md). Ausente com HABBLAUD_BOARD=0. Nunca vai ao World. */
+  board?: BoardSummary;
   meta: {
     demo: boolean;
     sources: SourceInfo[];

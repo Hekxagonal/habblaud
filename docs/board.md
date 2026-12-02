@@ -1,0 +1,176 @@
+# Fork: o quadro de cards
+
+O quadro (Board) junta, dentro do Habblaud, os seus cards do **Azure DevOps** e do **GitLab** e os **cards locais**
+(tarefas que não vêm de nenhum dos dois). Ele veio do My Workflow, um app à parte que este módulo substitui.
+
+- Lê as fontes pelas CLIs `az` e `glab`, com as credenciais que já estão na máquina, **só para leitura**: todo
+  comando passa por uma lista de comandos permitidos (`server/board/cli.ts`) e nada é escrito no Azure nem no GitLab.
+- Guarda tudo num SQLite local, `~/.habblaud/board.db` (`node:sqlite`, embutido no Node: nenhuma dependência nova).
+  A tela sempre lê do banco; o sync roda à parte (automático ou pelo botão).
+- Cada card tem **dois status, sempre separados**: o da fonte (decide a coluna) e o local (o selo do agente e um
+  status escolhido à mão), que só existe aqui.
+- Funciona sem a Iris. Com ela ligada, ganha o selo do agente, as anotações analisadas por ela e os papéis nos
+  quadros do escritório.
+- O que é de quem usa fica fora do repositório: a configuração em `~/.habblaud/board.json` e os **plugins** em
+  `~/.habblaud/board/plugins/`.
+
+`HABBLAUD_BOARD=0` desliga tudo: as rotas respondem 404, o snapshot fica sem `board` e nada aparece a mais. O quadro
+também fica desligado quando o Node não tem `node:sqlite` (antes da 22.13) e dentro do Docker ele só mostra o que já
+está no banco (as CLIs e as credenciais ficam no computador, não no contêiner).
+
+## Onde está o código
+
+O código do quadro fica em pastas próprias, como o da Iris: `shared/board.ts` e `shared/board-plugin.ts` (tipos),
+`server/board/`, `client/src/board/`, `shared/locales/board/` e este arquivo. Nos arquivos originais, só pontos de
+ligação curtos, marcados com `Fork (Board)`.
+
+| Arquivo | O que faz |
+| --- | --- |
+| `server/board/index.ts` | Monta o quadro: banco, configuração, sync, agendador, plugins, rotas e o resumo do snapshot |
+| `server/board/db.ts` | O banco e as migrações |
+| `server/board/config.ts` | Lê e confere o `board.json` |
+| `server/board/cli.ts` | Quem chama `az`, `glab` e `git`, com a lista só de leitura |
+| `server/board/sources/` | Azure DevOps (WIQL, pais e filhos) e GitLab (issues e labels) |
+| `server/board/sync*.ts`, `scheduler.ts` | Serviço único de sync (um por vez, tempo máximo por fonte) e o automático |
+| `server/board/board.ts`, `cards.ts`, `notes.ts` | Os cards do quadro, cards locais, selo do agente e anotações |
+| `server/board/mrs/` | Merge requests e pull requests |
+| `server/board/plugins.ts` | Carrega os plugins e liga cada um aos pontos do núcleo |
+| `server/board/http.ts` | As rotas `/api/board/*` |
+| `client/src/board/` | A tela do quadro, o card, o modal, os MRs, as configurações e os quadros do escritório |
+
+## Configuração: `~/.habblaud/board.json`
+
+Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são de mentira):
+
+```json
+{
+  "azure": {
+    "org": "https://dev.azure.com/acme",
+    "me": { "name": "Ana Souza", "user": "ana.souza", "email": "ana.souza@acme.example" },
+    "identityFields": [
+      { "field": "System.AssignedTo", "role": "assignee" },
+      { "field": "Custom.Frontend", "role": "frontend", "label": "Frontend" }
+    ],
+    "hiddenChildStates": ["Closed", "Canceled"],
+    "typePrefixes": { "Change Request": "CHG", "Débito Técnico": "DT" }
+  },
+  "gitlab": [
+    {
+      "host": "gitlab.example.com",
+      "me": { "name": "Ana Souza", "userId": 42, "username": "ana", "email": "ana@example.com" },
+      "statusLabelPrefix": "Development::",
+      "priorityLabelPrefix": "priority::",
+      "priorityLabels": { "high": 2, "medium": 3, "low": 4 }
+    }
+  ],
+  "doneWindowDays": 14,
+  "mergeRequestDays": 30,
+  "reposRoot": "C:/code",
+  "reposScanDepth": 3,
+  "plugins": {
+    "meu-plugin": { "enabled": true, "opcao": 1 }
+  }
+}
+```
+
+- `azure.identityFields`: os campos que fazem um card ser "meu" (além de quem criou) e o papel que cada um dá.
+- `azure.hiddenChildStates`: estados de filho que o card da história não lista.
+- `azure.typePrefixes`: o prefixo da referência (`CHG#123`) dos tipos de work item próprios do seu time, pelo nome do
+  tipo (maiúsculas e minúsculas não importam). O prefixo tem de 1 a 12 letras maiúsculas ou dígitos e começa por
+  letra. Vale antes da tabela que já vem com o quadro (`Bug` → `BUG`, `User Story` → `US`, `Task` → `TASK`...); um tipo
+  que não está em nenhuma das duas vira a própria palavra (`Spike` → `SPIKE`) ou as iniciais (`Change Request` → `CR`).
+  Mudar um prefixo muda a referência dos cards no próximo sync.
+- `gitlab[].statusLabelPrefix`: a scoped label que dá o status. Sem ela, issue aberta fica "a fazer" e fechada,
+  "concluído".
+- `reposRoot`: a pasta com os seus checkouts. Cada card ganha a pasta onde está o código dele (pelo remote, pelos
+  links do card, por regras de palavra-chave ou à mão).
+
+O mapa "estado na fonte → coluna", as opções de status local, as regras de pasta e os intervalos do sync automático
+ficam no banco e são editados na aba Configurações do quadro.
+
+## Rotas (`/api/board/*`)
+
+Quem pode chamar cada rota (a coluna "Quem"):
+
+- **todos**: a página local (Host local: `localhost`, `127.0.0.1`, `[::1]`) e a porta do celular (com login).
+- **página**: só com Host local. É a escrita de dado local (`PATCH`, `POST`, `PUT`); a Iris e os agentes, que
+  chamam pelo loopback, também passam. O celular não escreve.
+- **celular**: a porta do celular também pode (só o `POST /api/board/sync`).
+- **Iris** e **só o computador**: Host local e conexão vinda do próprio computador (loopback), como `/api/iris/*`.
+  Nunca pela porta do celular.
+
+Na porta local, um pedido com Host que não é local (outro computador da rede, DNS rebinding) recebe 403 em todas as
+rotas do quadro. Toda escrita continua passando pela guarda de sempre (`server/http/guard.ts`): JSON e mesma origem.
+
+Erros respondem `{error}` com o status (403 sem permissão, 404 rota ou card desconhecido, 405 com `Allow`, 400 corpo
+ou id inválido, 500 com o detalhe só no log); as rotas usadas pela Iris mantêm os formatos do My Workflow. O `:id`
+vem codificado no endereço (`ado%3A123`) e é decodificado uma vez.
+
+No Docker, `POST /api/board/sync` e `POST /api/board/repos/scan` respondem 409 (as CLIs, as credenciais e as pastas
+ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede do contêiner, não pelo loopback.
+
+| Quem | Rota | O que faz |
+| --- | --- | --- |
+| todos | `GET /api/board/items` | `BoardResponse`: os cards do quadro |
+| todos | `GET /api/board/items/:id` | `ItemDetails`: o card, as seções da descrição e a caixa de anotações |
+| página | `PATCH /api/board/items/:id` | `ItemLocalUpdate`: status manual, fixar, ocultar, nota, pasta |
+| todos | `GET /api/board/items/:id/source[?refresh=1]` | `ItemSourceResponse`: comentários e links lidos na fonte |
+| Iris | `PUT`, `DELETE /api/board/items/:id/agent` | O selo do agente |
+| Iris | `GET /api/board/items/:id/notes` | `CardNotes` |
+| Iris | `POST /api/board/items/:id/notes/inbox` | Uma anotação nova (`NoteEntry`) |
+| Iris | `PUT /api/board/items/:id/notes/analysis` | Estado da análise |
+| Iris | `POST /api/board/items/:id/notes/result` | A nota consolidada e as anotações consumidas |
+| página | `POST /api/board/items/:id/notes/request` | O botão "Analisar com a Iris" |
+| Iris | `GET /api/board/notes/queue` | Cards esperando análise |
+| todos | `GET /api/board/cards/find?ref=<ref, URL ou id>[&refresh=1]` | O card e os detalhes da fonte, para os agentes |
+| todos | `GET /api/board/local-cards[?project=&all=1]` | Cards locais |
+| página | `POST /api/board/local-cards`, `PATCH /api/board/local-cards/:id` | Criar e mudar um card local |
+| todos | `GET /api/board/merge-requests` | `MergeRequestsResponse` |
+| todos | `GET /api/board/merge-requests/:id/comments[?refresh=1]` | `MrCommentsResponse` |
+| todos | `GET /api/board/sync/status` | `SyncStatusResponse` |
+| página, celular | `POST /api/board/sync` | `{sources?}`: sincroniza agora e espera terminar (409 no Docker) |
+| todos | `GET /api/board/settings` | `BoardSettingsResponse` |
+| página | `PUT /api/board/settings` | `BoardSettingsUpdate` |
+| página | `POST /api/board/repos/scan` | Varre de novo o `reposRoot` (409 no Docker) |
+| página | `GET /api/board/storage`, `POST /api/board/storage/cleanup`, `POST /api/board/storage/vacuum` | Limpeza manual e compactação |
+| todos | `GET /api/board/plugins` | `{plugins: BoardPluginInfo[]}` |
+| todos | `GET /api/board/plugins/:id/client.js` | O módulo do plugin para o navegador (404 se não tem ou está desligado) |
+| todos (`GET`), página (o resto) | `/api/board/p/:id/*` | As rotas do plugin: corpo JSON em `POST`, `PUT` e `PATCH`; 404 quando o plugin não responde |
+| só o computador | `POST /api/board/import` | `{file, force?}`: importa um banco do My Workflow |
+
+## Tempo real
+
+O snapshot (`GET /api/snapshot` e o SSE) ganha `board?: BoardSummary`: um resumo pequeno com `rev` (sobe a cada
+mudança no banco), o estado do sync, a contagem por coluna e até 3 cards em andamento por pasta, para os quadros das
+salas. A página relê `GET /api/board/items` quando o `rev` muda. Nada do quadro entra em `agents`, no feed ou no
+Habblaud World.
+
+## Plugins
+
+Um plugin é uma pasta em `~/.habblaud/board/plugins/<id>/` com `plugin.json`, `server.mjs` e, se tiver tela,
+`client.mjs`. Ele só carrega se estiver ligado no `board.json`. A API está em
+[`shared/board-plugin.ts`](../shared/board-plugin.ts):
+
+| Ponto | Lado | Para quê |
+| --- | --- | --- |
+| `migrations` | servidor | Tabelas próprias (`p_<id>_*`) |
+| `cli` | servidor | Comandos de leitura a mais na lista permitida |
+| `syncSources` | servidor | Uma fonte de sync com botão, etiqueta e intervalo próprios |
+| `jobs` | servidor | Tarefas periódicas leves |
+| `afterSync` | servidor | Rodar algo depois de uma fonte do núcleo |
+| `cardExtras`, `mrExtras` | servidor | Dados por card e por MR, entregues em `plugins[<id>]` |
+| `route` | servidor | Rotas em `/api/board/p/<id>/*` |
+| `cardTags`, `childTags`, `cardFields` | navegador | Etiquetas no card e linhas no modal |
+| `headerBar` | navegador | Uma faixa acima das colunas |
+| `panels` | navegador | Abas próprias na tela do quadro |
+| `mrStatus`, `mrTags`, `mrFields`, `mrActions`, `mrFilters` | navegador | Status, etiquetas, campos, botões e filtros nos MRs |
+
+Os plugins não importam nada do Habblaud em tempo de execução: tudo chega pelo `ctx`. Os slots do navegador devolvem
+descrições (etiqueta, campo, botão) e o quadro desenha no estilo dele; só as abas e a faixa do topo montam o próprio
+DOM. As CLIs continuam só de leitura para os plugins.
+
+## Importar do My Workflow
+
+`POST /api/board/import` com `{"file": "<caminho>/data/workflow.db"}` copia os cards, os dados locais (notas, status
+manual, selo, pastas), o mapa de status, as regras e os MRs para um quadro vazio. Com `"force": true` substitui o que
+houver. As tabelas de horas e de entregas não entram aqui: os plugins importam as deles.

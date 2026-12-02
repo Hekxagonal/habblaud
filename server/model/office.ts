@@ -2,6 +2,7 @@
 // Os observadores de fontes (sources/watcher.ts) chamam os métodos de mutação; o hub SSE
 // chama commit() (com throttle) para obter o snapshot novo, o feed e os avisos pendentes.
 import type { IrisInfo } from '../../shared/iris';
+import type { BoardSummary } from '../../shared/board'; // Fork (Board)
 import type {
   AccountInfo,
   Activity,
@@ -83,6 +84,8 @@ export interface OfficeDeps {
   world?: () => WorldMeta;
   /** Fork: a Iris no snapshot (server/iris/bridge.ts). */
   iris?: () => IrisInfo | undefined;
+  /** Fork (Board): o resumo do quadro de cards no snapshot (server/board/index.ts). */
+  board?: () => BoardSummary | undefined;
   now?: () => number;
 }
 
@@ -990,6 +993,7 @@ export class Office {
     for (const a of real) if (a.kind === 'main' && a.status !== 'offline') sessions.set(a.account, (sessions.get(a.account) ?? 0) + 1);
     const ptys = this.deps.ptys?.();
     const iris = this.deps.iris?.();
+    const board = this.deps.board?.(); // Fork (Board)
     return {
       rev: this.rev,
       serverTime: now,
@@ -998,6 +1002,7 @@ export class Office {
       accounts: [...this.deps.accounts(sessions), ...(this.demoSnap?.accounts ?? [])],
       ...(ptys ? { ptys: ptys.list } : {}),
       ...(iris ? { iris } : {}),
+      ...(board ? { board } : {}),
       meta: {
         demo: this.isDemo(),
         sources: this.deps.sources(),

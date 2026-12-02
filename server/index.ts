@@ -62,6 +62,7 @@ import { IrisBridge } from './iris/bridge';
 import { createIrisRoutes } from './iris/http';
 import { irisEntryPage } from './iris/phone-pass';
 import { setIrisActivities } from '../shared/iris-activity';
+import { createBoardService } from './board'; // Fork (Board)
 
 const config = loadConfig();
 const startedAt = Date.now();
@@ -120,6 +121,10 @@ const accounts = new AccountsService({
 // Fork: a ponte com a Iris (server/iris/; docs/iris.md). HABBLAUD_IRIS=0 desliga.
 const irisBridge = isTruthy(process.env.HABBLAUD_IRIS ?? '1') ? new IrisBridge({ onChange: () => late.office?.markDirty() }) : undefined;
 if (!irisBridge) setIrisActivities(false); // as chamadas ao MCP da Iris voltam a ser o "🔌 iris: ..." do original
+// Fork (Board): o quadro de cards (server/board/; docs/board.md). HABBLAUD_BOARD=0 desliga; sem node:sqlite fica desligado.
+const boardSvc = isTruthy(process.env.HABBLAUD_BOARD ?? '1')
+  ? createBoardService({ dataDir: config.dataDir, inDocker: config.inDocker, onChange: () => late.office?.markDirty() })
+  : undefined;
 const office = new Office({
   names,
   roomAlias: (path) => roomAliases.get(path),
@@ -137,6 +142,7 @@ const office = new Office({
   updates: () => updates.status(),
   world: () => world?.meta() ?? { enabled: false, configured: false, state: 'off' },
   iris: irisBridge ? () => irisBridge.info() : undefined,
+  board: boardSvc ? () => boardSvc.summary() : undefined, // Fork (Board)
 });
 // Fontes de agentes, uma por ferramenta (sources/source.ts): a do Claude Code e, depois dela, a do Codex (quando há
 // pastas do Codex; HABBLAUD_CODEX=0 desliga), com o histórico dela no HistorySet abaixo e as contas registradas por
@@ -348,6 +354,7 @@ const ticker = setInterval(() => {
   try {
     office.tick();
     irisBridge?.tick();
+    boardSvc?.tick(); // Fork (Board)
   } catch (err) {
     log.warnOnce(`tick:${errMsg(err)}`, tr('Falha no relógio do escritório: {0}', [errMsg(err)]));
   }
@@ -392,6 +399,7 @@ const api = createApiHandler({
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
   iris: irisBridge ? createIrisRoutes(irisBridge) : undefined,
+  board: boardSvc?.routes, // Fork (Board)
 });
 
 const server = http.createServer();
@@ -579,6 +587,7 @@ function shutdown(signal: string): void {
   worldViewer?.stop();
   worldUplink?.stop();
   world?.stop();
+  boardSvc?.close(); // Fork (Board)
   names.flush();
   void closeVite?.();
   remoteListener?.close();

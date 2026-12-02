@@ -1,0 +1,190 @@
+// Fork (Board): a allowlist só de leitura das CLIs (o que passa e o que é recusado) e o executor por cima dela.
+import { describe, expect, it } from 'vitest';
+import type { PluginCliRule } from '../../shared/board-plugin';
+import { assertReadOnly, CliError, createBoardCli, type Cli, type Exec, type ExecResult } from './cli';
+
+const HOST = 'gitlab.example.com';
+const ORG = 'https://dev.azure.com/acme';
+const scope = { gitlabHosts: [HOST] };
+
+const allowed = (cli: Cli, args: string[], rules?: PluginCliRule[]) => expect(() => assertReadOnly(cli, args, { ...scope, rules })).not.toThrow();
+const blocked = (cli: Cli, args: string[], rules?: PluginCliRule[]) => expect(() => assertReadOnly(cli, args, { ...scope, rules })).toThrow(CliError);
+
+describe('allowlist do az', () => {
+  it('deixa passar as leituras conhecidas', () => {
+    allowed('az', ['boards', 'query', '--org', ORG, '--wiql', 'SELECT [System.Id] FROM WorkItems']);
+    allowed('az', ['boards', 'work-item', 'show', '--id', '12', '--expand', 'relations', '--org', ORG]);
+    allowed('az', ['repos', 'list', '--org', ORG, '--project', 'Loja']);
+    allowed('az', ['repos', 'pr', 'list', '--org', ORG]);
+    allowed('az', ['repos', 'pr', 'show', '--id', '7']);
+    allowed('az', ['repos', 'pr', 'work-item', 'list', '--id', '7']);
+  });
+
+  it('recusa o que escreve e o que não está na lista', () => {
+    blocked('az', ['boards', 'work-item', 'update', '--id', '12', '--state', 'Closed']);
+    blocked('az', ['boards', 'work-item', 'create', '--title', 'x', '--type', 'Task']);
+    blocked('az', ['boards', 'work-item', 'delete', '--id', '12']);
+    blocked('az', ['repos', 'pr', 'create', '--title', 'x']);
+    blocked('az', ['repos', 'pr', 'update', '--id', '7', '--status', 'completed']);
+    blocked('az', ['repos', 'pr', 'work-item', 'add', '--id', '7', '--work-items', '12']);
+    blocked('az', ['repos', 'create', '--name', 'x']);
+    blocked('az', ['pipelines', 'runs', 'list']);
+    blocked('az', ['login']);
+    blocked('az', []);
+  });
+
+  it('recusa argumento com @arquivo', () => {
+    blocked('az', ['boards', 'query', '--wiql', '@consulta.txt']);
+  });
+
+  it('devops invoke: só GET, sem corpo e só dos recursos da lista', () => {
+    const invoke = (...more: string[]) => ['devops', 'invoke', '--org', ORG, ...more];
+    allowed('az', invoke('--area', 'wit', '--resource', 'comments', '--http-method', 'GET', '--route-parameters', 'workItemId=12'));
+    allowed('az', invoke('--area', 'git', '--resource', 'pullRequestThreads', '--http-method', 'get'));
+    allowed('az', invoke('--area=wit', '--resource=comments', '--http-method=GET'));
+
+    blocked('az', invoke('--area', 'wit', '--resource', 'comments', '--http-method', 'POST'));
+    blocked('az', invoke('--area', 'wit', '--resource', 'comments', '--http-method', 'PATCH'));
+    // Sem --http-method o az até usa GET, mas aqui tem que vir escrito.
+    blocked('az', invoke('--area', 'wit', '--resource', 'comments'));
+    blocked('az', invoke('--area', 'wit', '--resource', 'workItems', '--http-method', 'GET'));
+    blocked('az', invoke('--area', 'build', '--resource', 'timeline', '--http-method', 'GET'));
+    blocked('az', invoke('--area', 'wit', '--resource', 'comments', '--http-method', 'GET', '--in-file', 'corpo.json'));
+    blocked('az', invoke('--area', 'wit', '--resource', 'comments', '--http-method', 'GET', '--in-file=corpo.json'));
+  });
+});
+
+describe('allowlist do glab', () => {
+  it('deixa passar o GET de um host configurado', () => {
+    allowed('glab', ['api', '--hostname', HOST, 'issues?scope=all&state=opened&per_page=100&page=1']);
+    allowed('glab', ['api', 'projects/12/merge_requests/3/notes', '--hostname', HOST]);
+    allowed('glab', ['api', `--hostname=${HOST}`, 'issues']);
+    allowed('glab', ['api', '--hostname', 'GitLab.Example.com', 'issues']);
+  });
+
+  it('recusa as flags que mudam o método ou mandam corpo', () => {
+    blocked('glab', ['api', '--hostname', HOST, 'issues', '-X', 'POST']);
+    blocked('glab', ['api', '--hostname', HOST, 'issues', '--method', 'DELETE']);
+    blocked('glab', ['api', '--hostname', HOST, 'issues', '--method=PUT']);
+    blocked('glab', ['api', '--hostname', HOST, 'projects/12/issues', '-f', 'title=x']);
+    blocked('glab', ['api', '--hostname', HOST, 'projects/12/issues', '-F', 'title=x']);
+    blocked('glab', ['api', '--hostname', HOST, 'projects/12/issues', '--field', 'title=x']);
+    blocked('glab', ['api', '--hostname', HOST, 'projects/12/issues', '--raw-field', 'title=x']);
+    blocked('glab', ['api', '--hostname', HOST, 'projects/12/issues', '--input', 'corpo.json']);
+  });
+
+  it('recusa host fora da configuração, graphql e o que não é `glab api`', () => {
+    blocked('glab', ['api', '--hostname', 'gitlab.outro.example', 'issues']);
+    blocked('glab', ['api', 'issues']);
+    blocked('glab', ['api', '--hostname', HOST, 'graphql']);
+    blocked('glab', ['api', '--hostname', HOST, 'graphql?query=x']);
+    blocked('glab', ['api', '--hostname', HOST, 'https://gitlab.outro.example/api/v4/issues']);
+    blocked('glab', ['api', '--hostname', HOST]);
+    blocked('glab', ['issue', 'list']);
+    blocked('glab', ['mr', 'merge', '3']);
+  });
+});
+
+describe('allowlist do git', () => {
+  it('só `git remote get-url`', () => {
+    allowed('git', ['-C', '/repos/loja-web', 'remote', 'get-url', 'origin']);
+    allowed('git', ['remote', 'get-url', 'origin']);
+
+    blocked('git', ['-C', '/repos/loja-web', 'remote', 'set-url', 'origin', 'x']);
+    blocked('git', ['-C', '/repos/loja-web', 'remote', 'get-url', 'origin', '--push']);
+    blocked('git', ['-C', '/repos/loja-web', 'remote', 'get-url']);
+    blocked('git', ['-C', '/repos/loja-web', 'push']);
+    blocked('git', ['status']);
+    blocked('git', ['-c', 'core.sshCommand=x', 'remote', 'get-url', 'origin']);
+  });
+});
+
+describe('regras dos plugins', () => {
+  it('um prefixo a mais do az só vale com a regra', () => {
+    const args = ['pipelines', 'runs', 'list', '--org', ORG];
+    blocked('az', args);
+    allowed('az', args, [{ cli: 'az', args: ['pipelines', 'runs', 'list'] }]);
+    // A regra de um subcomando não libera outro.
+    blocked('az', ['pipelines', 'run', '--name', 'x'], [{ cli: 'az', args: ['pipelines', 'runs', 'list'] }]);
+    // Uma regra vazia não libera tudo.
+    blocked('az', ['boards', 'work-item', 'update', '--id', '1'], [{ cli: 'az', args: [] }]);
+  });
+
+  it('um recurso a mais do devops invoke continua só com GET e sem corpo', () => {
+    const rules: PluginCliRule[] = [{ cli: 'az', invoke: { area: 'build', resources: ['timeline', 'logs'] } }];
+    const invoke = (...more: string[]) => ['devops', 'invoke', '--area', 'build', '--resource', 'timeline', ...more];
+    blocked('az', invoke('--http-method', 'GET'));
+    allowed('az', invoke('--http-method', 'GET'), rules);
+    blocked('az', invoke('--http-method', 'POST'), rules);
+    blocked('az', invoke('--http-method', 'GET', '--in-file', 'x.json'), rules);
+    blocked('az', ['devops', 'invoke', '--area', 'build', '--resource', 'builds', '--http-method', 'GET'], rules);
+  });
+
+  it('um host a mais do glab continua só com GET', () => {
+    const rules: PluginCliRule[] = [{ cli: 'glab', hosts: ['gitlab.entrega.example'] }];
+    const args = ['api', '--hostname', 'gitlab.entrega.example', 'projects/1/merge_requests'];
+    blocked('glab', args);
+    allowed('glab', args, rules);
+    blocked('glab', [...args, '-X', 'POST'], rules);
+    blocked('glab', ['api', '--hostname', 'gitlab.entrega.example', 'graphql'], rules);
+  });
+});
+
+describe('createBoardCli', () => {
+  const result = (over: Partial<ExecResult> = {}): ExecResult => ({ code: 0, stdout: Buffer.from(''), stderr: Buffer.from(''), timedOut: false, aborted: false, missing: false, ...over });
+
+  function fakeExec(answer: (file: string, args: string[]) => Partial<ExecResult>) {
+    const calls: { file: string; args: string[] }[] = [];
+    const exec: Exec = async (file, args) => {
+      calls.push({ file, args });
+      return result(answer(file, args));
+    };
+    return { exec, calls };
+  }
+
+  it('o comando bloqueado nem chega a rodar', async () => {
+    const f = fakeExec(() => ({}));
+    const cli = createBoardCli({ gitlabHosts: () => [HOST], exec: f.exec, platform: 'linux' });
+    await expect(cli.run('az', ['boards', 'work-item', 'update', '--id', '1'])).rejects.toThrow(/somente leitura/);
+    await expect(cli.run('glab', ['api', '--hostname', HOST, 'issues', '-X', 'POST'])).rejects.toBeInstanceOf(CliError);
+    await expect(cli.json('git', ['push'])).rejects.toBeInstanceOf(CliError);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('roda o permitido e lê o JSON', async () => {
+    const f = fakeExec(() => ({ stdout: Buffer.from('[{"id": 1, "title": "Ação"}]') }));
+    const cli = createBoardCli({ gitlabHosts: () => [HOST], exec: f.exec, platform: 'linux' });
+    expect(await cli.json('glab', ['api', '--hostname', HOST, 'issues'])).toEqual([{ id: 1, title: 'Ação' }]);
+    expect(f.calls).toEqual([{ file: 'glab', args: ['api', '--hostname', HOST, 'issues'] }]);
+  });
+
+  it('saída com erro, tempo esgotado, CLI ausente e JSON inválido viram CliError', async () => {
+    const mk = (r: Partial<ExecResult>) => createBoardCli({ gitlabHosts: () => [HOST], exec: fakeExec(() => r).exec, platform: 'linux' });
+    const args = ['api', '--hostname', HOST, 'issues'];
+    await expect(mk({ code: 1, stderr: Buffer.from('401 Unauthorized\nmais') }).run('glab', args)).rejects.toThrow(/código 1: 401 Unauthorized/);
+    await expect(mk({ code: null, timedOut: true }).run('glab', args)).rejects.toThrow(/excedeu/);
+    await expect(mk({ code: null, missing: true }).run('glab', args)).rejects.toThrow(/não encontrado/);
+    await expect(mk({ stdout: Buffer.from('<html>') }).json('glab', args)).rejects.toThrow(/JSON válido/);
+  });
+
+  it('os hosts do GitLab são lidos a cada comando (o board.json pode mudar)', async () => {
+    let hosts: string[] = [];
+    const cli = createBoardCli({ gitlabHosts: () => hosts, exec: fakeExec(() => ({ stdout: Buffer.from('[]') })).exec, platform: 'linux' });
+    const args = ['api', '--hostname', HOST, 'issues'];
+    await expect(cli.run('glab', args)).rejects.toBeInstanceOf(CliError);
+    hosts = [HOST];
+    await expect(cli.run('glab', args)).resolves.toBe('[]');
+  });
+
+  it('withRules estende a allowlist só no executor do plugin', async () => {
+    const f = fakeExec(() => ({ stdout: Buffer.from('[]') }));
+    const core = createBoardCli({ gitlabHosts: () => [HOST], exec: f.exec, platform: 'linux' });
+    const plugin = core.withRules([{ cli: 'az', args: ['pipelines', 'runs', 'list'] }]);
+    const args = ['pipelines', 'runs', 'list', '--org', ORG];
+    await expect(core.run('az', args)).rejects.toBeInstanceOf(CliError);
+    await expect(plugin.run('az', args)).resolves.toBe('[]');
+    // O que escreve continua bloqueado no executor do plugin.
+    await expect(plugin.run('az', ['pipelines', 'run', '--name', 'x'])).rejects.toBeInstanceOf(CliError);
+    expect(f.calls).toEqual([{ file: 'az', args }]);
+  });
+});

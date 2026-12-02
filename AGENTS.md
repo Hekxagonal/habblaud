@@ -15,17 +15,19 @@ assistente de desktop do repositório `assistent-iris`. O que a integração faz
 **Branches**
 - `main` é um espelho do `upstream/main`: nunca receba commits do fork. Para atualizá-la:
   `git fetch upstream` e depois `git merge --ff-only upstream/main` na `main`.
-- `iris` tem a integração com a Iris (e só ela). Para trazer as novidades do original:
-  `git merge upstream/main` no `iris`.
-- **Funcionalidade que não é da Iris** (uma sala nova, um móvel, uma correção, um recurso do escritório) **não entra no
-  `iris`**. Ela é feita num branch próprio criado a partir do `upstream/main`: `git switch -c feat/<nome> upstream/main`.
-  Esse branch não pode ter código, import nem texto da Iris; é dele que sai um pull request para o original. Para usar
+- `iris` tem o que é só deste fork: a integração com a Iris e o **quadro de cards** (Board,
+  [`docs/board.md`](docs/board.md)). Para trazer as novidades do original: `git merge upstream/main` no `iris`.
+- **Funcionalidade que não é da Iris nem do quadro** (uma sala nova, um móvel, uma correção, um recurso do escritório)
+  **não entra no `iris`**. Ela é feita num branch próprio criado a partir do `upstream/main`: `git switch -c feat/<nome> upstream/main`.
+  Esse branch não pode ter código, import nem texto da Iris ou do quadro; é dele que sai um pull request para o
+  original. Para usar
   a funcionalidade junto com a Iris, faça o merge desse branch no `iris` depois.
 - Se o pedido misturar as duas coisas, separe: a parte geral no branch `feat/<nome>`, a parte da Iris no `iris`. Se
   algo geral já foi feito no `iris`, leve-o para um branch `feat/<nome>` (cherry-pick) antes de propor ao original.
-- Antes de abrir um pull request para o original, confira que nada da Iris vai junto:
-  `git diff --stat upstream/main...HEAD | grep -i iris` e
-  `git diff upstream/main...HEAD | grep '^+' | grep -i iris` não podem achar nada (os dois têm que sair vazios).
+- Antes de abrir um pull request para o original, confira que nada da Iris nem do quadro vai junto:
+  `git diff --stat upstream/main...HEAD | grep -iE 'iris|board'` e
+  `git diff upstream/main...HEAD | grep '^+' | grep -iE 'iris|fork \(board\)'` não podem achar nada (os dois têm que
+  sair vazios).
 
 **Manter o app original consistente**
 - Sem a Iris ligada (ou com `HABBLAUD_IRIS=0`), o Habblaud tem que funcionar exatamente como o original: nada quebra,
@@ -38,6 +40,20 @@ assistente de desktop do repositório `assistent-iris`. O que a integração faz
 - O que é da Iris é documentado em `docs/iris.md`, não no `CHANGELOG.md` do original. Nos branches `feat/<nome>`, siga
   as regras do original, inclusive o `CHANGELOG.md`.
 - Nada da Iris vai para o Habblaud World, e `shared/world/` e `server/world/` não são tocados pela integração.
+
+**O quadro de cards (Board)**
+- O quadro junta os cards do Azure DevOps, do GitLab e os cards locais dentro do Habblaud (veio do app My Workflow). O
+  que ele faz, a configuração, as rotas e os plugins estão em [`docs/board.md`](docs/board.md).
+- Vale para ele o mesmo que para a Iris: com `HABBLAUD_BOARD=0` o Habblaud funciona como o original; o código fica nas
+  pastas dele (`client/src/board/`, `server/board/`, `shared/board.ts`, `shared/board-plugin.ts`,
+  `shared/locales/board/` e `docs/board.md`); nos arquivos originais, só pontos de ligação curtos marcados com
+  `Fork (Board)`; nada dele vai para `agents`, para o feed ou para o Habblaud World.
+- O quadro **só lê** o Azure DevOps e o GitLab. Todo comando das CLIs passa pela lista de `server/board/cli.ts`; não
+  acrescente comando que escreva na fonte, nem no núcleo nem por plugin.
+- O servidor continua sem dependências de runtime: o banco é o `node:sqlite` embutido.
+- O que é de uma pessoa ou de uma empresa (regras de entrega, apontamento de horas, campos próprios) não entra neste
+  repositório: vira configuração em `~/.habblaud/board.json` ou plugin em `~/.habblaud/board/plugins/`. Exemplos,
+  testes e fixtures usam dados de mentira (`acme`, `gitlab.example.com`).
 
 ## AVISO — Habblaud World: dados verdadeiros
 
