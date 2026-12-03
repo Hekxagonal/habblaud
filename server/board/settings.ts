@@ -270,7 +270,10 @@ export function getBoardSettings(ctx: BoardCtx, extra: BoardSettingsExtra): Boar
   const defs = mergeIntervalDefs(extra.intervals ?? []);
   const seconds = getSyncIntervals(ctx, defs);
   const intervals: SyncIntervalInfo[] = defs.map((d) => ({ key: d.key, label: d.label, seconds: seconds[d.key] ?? d.default, min: d.min, max: d.max }));
+  const configError = ctx.configError?.();
   return {
+    // O board.json inválido: a tela mostra o erro (o quadro segue com a configuração anterior).
+    ...(configError ? { configError } : {}),
     autoSync: isAutoSyncEnabled(ctx),
     intervals,
     statusRows: getStatusRows(ctx),

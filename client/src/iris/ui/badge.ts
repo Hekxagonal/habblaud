@@ -5,6 +5,8 @@ import type { IrisTask } from '../../../../shared/iris';
 import { tr } from '../../../../shared/i18n';
 import { h, setAttr, setHidden, setText, setTitle, setVariant } from '../../ui/dom';
 import { taskChipText, taskChipTitle, taskStatusLabel } from '../model';
+// Fork (Board): com o quadro de cards nesta página, o card da tarefa abre aqui mesmo (client/src/board/world-bus.ts).
+import { boardOffice } from '../../board/world-bus';
 import './iris.css';
 
 /** Selo compacto: "L-62" com a cor do estado da tarefa. */
@@ -43,12 +45,20 @@ export class IrisTaskBox {
   private readonly cardText: HTMLElement;
   private readonly task: HTMLElement;
   private readonly note: HTMLElement;
+  /** Fork (Board): o card à mostra (o clique abre os detalhes dele no quadro desta página). */
+  private cardId: string | null = null;
 
   constructor() {
     this.chip = createIrisChip();
     this.status = h('span', { class: 'iris-task__status' });
     this.cardText = h('span', { class: 'iris-task__card-text' });
     this.card = h('a', { class: 'iris-task__card', attrs: { target: '_blank', rel: 'noopener' } }, this.cardText) as HTMLAnchorElement;
+    // Fork (Board): clique simples abre o card no quadro desta página (sem recarregar; funciona pelo celular). Com Ctrl,
+    // botão do meio ou sem quadro aqui, o link segue o `href`.
+    this.card.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !this.cardId) return;
+      if (boardOffice.openCard(this.cardId)) e.preventDefault();
+    });
     this.task = h('p', { class: 'iris-task__title' });
     this.note = h('p', { class: 'iris-task__note', hidden: true });
     this.el = h(
@@ -71,10 +81,13 @@ export class IrisTaskBox {
     setHidden(this.card, !card);
     if (card) {
       setText(this.cardText, card.title);
-      setTitle(this.card, card.url ? tr('Abrir o card {0}', [card.ref]) : card.ref);
-      setAttr(this.card, 'href', card.url ?? null);
-      this.card.classList.toggle('is-link', !!card.url);
+      // Fork (Board): com o quadro aqui o link é o desta página (?card=<id>); sem ele, o `url` que a Iris mandou
+      const href = boardOffice.href(card.id) ?? card.url ?? null;
+      setTitle(this.card, href ? tr('Abrir o card {0}', [card.ref]) : card.ref);
+      setAttr(this.card, 'href', href);
+      this.card.classList.toggle('is-link', !!href);
     }
+    this.cardId = card?.id ?? null;
     setText(this.task, task.title);
     setHidden(this.task, !!card && task.title === card.title);
     setText(this.note, task.note ?? '');

@@ -8,6 +8,8 @@ export interface BoardCtx {
   db: BoardDb;
   /** A configuração em uso (relida do board.json quando ele muda). */
   config(): BoardConfig;
+  /** O erro do board.json, quando o arquivo está inválido (segue valendo a configuração anterior). */
+  configError?(): string | undefined;
   cli: BoardCli;
   /** Pasta de dados do Habblaud (onde ficam o board.db, o board.json e os plugins). */
   dataDir: string;

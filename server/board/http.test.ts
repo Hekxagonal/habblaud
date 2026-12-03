@@ -197,6 +197,15 @@ describe('/api/board: as rotas, uma por uma', () => {
     expect((await call<ItemDetails>('GET', `/items/${enc(GL)}`)).body.card).toMatchObject({ pinned: true, note: 'ver com a Ana', local: { manual: 'Foco' } });
     expect(await call('PATCH', `/items/${enc(GL)}`, { body: { pinned: 'sim' } })).toMatchObject({ status: 400, body: { error: 'pinned: tem que ser true ou false' } });
     expect((await call('PATCH', `/items/${enc('ado:999')}`, { body: { pinned: true } })).status).toBe(404);
+
+    // ?hidden=1: só os cards ocultos, para as Configurações mostrarem de novo.
+    expect((await call<BoardResponse>('GET', '/items?hidden=1')).body.cards).toEqual([]);
+    expect((await call('PATCH', `/items/${enc(AZ)}`, { body: { hidden: true } })).status).toBe(200);
+    expect((await call<BoardResponse>('GET', '/items?hidden=1')).body.cards.map((c) => c.id)).toEqual([AZ]);
+    expect((await call<BoardResponse>('GET', '/items')).body.cards.map((c) => c.id).sort()).toEqual([GL, LOCAL].sort());
+    expect((await call<BoardResponse>('GET', '/items?hidden=0')).body.cards.map((c) => c.id).sort()).toEqual([GL, LOCAL].sort());
+    expect((await call('PATCH', `/items/${enc(AZ)}`, { body: { hidden: false } })).status).toBe(200);
+    expect((await call<BoardResponse>('GET', '/items?hidden=1')).body.cards).toEqual([]);
   });
 
   it('GET /items/:id/source: card local não tem fonte; fonte fora do ar sem cópia é 502', async () => {

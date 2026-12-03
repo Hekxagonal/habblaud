@@ -7,7 +7,7 @@ import { mix, ramp, shade, withAlpha } from '../art/core/color';
 import { PixelBuf } from '../art/core/pixbuf';
 import { pixelIcon } from '../ui/icons';
 import type { BoardSource, ClaudeStatus } from '../../../shared/board';
-import { CHALK, OUTLINE, PAPERS, PLATE, SLATE, WARN, WOOD, type PaperKind } from './palette';
+import { AGENT_GLOW, CHALK, OUTLINE, PAPERS, PLATE, SLATE, WARN, WOOD, type PaperKind } from './palette';
 
 /** Pixels de tela por pixel de sprite. */
 export const PX = 2;
@@ -182,7 +182,6 @@ export function frameBuf(): PixelBuf {
 export const AGENT_SIZE = 9;
 /** Quadros da animação de cada estado (lado a lado no sprite). */
 export const AGENT_FRAMES: Readonly<Record<ClaudeStatus, number>> = { working: 4, waiting: 2, done: 1, failed: 1 };
-const AGENT_GLOW: Readonly<Record<ClaudeStatus, string>> = { working: '#4fd18b', waiting: '#ffb547', done: '#6aa8ff', failed: '#ff6b6b' };
 
 const HEAD_ROWS = ['....a....', '....n....', '.ooooooo.', 'ohlllllbo', 'olsssssdo', 'olsssssdo', 'olsssssdo', 'obdddddbo', '.ooooooo.'] as const;
 

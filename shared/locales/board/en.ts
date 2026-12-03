@@ -1,6 +1,14 @@
 // Fork (Board): traduções dos textos do quadro de cards (client/src/board/, server/board/), num arquivo próprio para o
 // `git merge upstream/main` não brigar com o en.ts original (que só espalha este objeto).
+import { BOARD_MODAL_EN } from './modal';
+import { BOARD_SETTINGS_EN } from './settings';
+import { BOARD_MRS_EN } from './mrs';
+import { BOARD_WORLD_EN } from './world';
 export const BOARD_EN: Readonly<Record<string, string>> = {
+  ...BOARD_MODAL_EN,
+  ...BOARD_SETTINGS_EN,
+  ...BOARD_MRS_EN,
+  ...BOARD_WORLD_EN,
   // ---------------------------------------------------------------- client/src/board/ (a tela do quadro)
 
   // client/src/board/button.ts
@@ -128,11 +136,9 @@ export const BOARD_EN: Readonly<Record<string, string>> = {
   "Detalhes do card": "Card details",
   "Não deu para abrir o card: {0}": "Couldn't open the card: {0}",
   "Carregando o card…": "Loading the card…",
-  "Os detalhes do card (descrição, filhos, anotações e comentários) estão em construção.": "The card details (description, children, notes and comments) are under construction.",
 
   // client/src/board/mrs.ts
   "Merge requests": "Merge requests",
-  "A lista de merge requests está em construção.": "The merge request list is under construction.",
 
   // client/src/board/newcard.ts
   "Card local": "Local card",
@@ -191,7 +197,6 @@ export const BOARD_EN: Readonly<Record<string, string>> = {
   "Esta aba falhou ao abrir: {0}": "This tab failed to open: {0}",
 
   // client/src/board/settings.ts
-  "As configurações do quadro estão em construção. Por enquanto, edite o arquivo ~/.habblaud/board.json.": "The board settings are under construction. For now, edit the ~/.habblaud/board.json file.",
 
   // client/src/board/sync.ts
   "sincronizando": "syncing",

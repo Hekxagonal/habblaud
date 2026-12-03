@@ -21,6 +21,8 @@ import { SoundCues } from './sound-cues';
 // Fork (Iris): clicar na Iris do balcão abre o painel dela (client/src/iris/).
 import { openIrisPanel, setIrisSocialProbe } from '../iris/bus';
 import { IRIS_ID } from '../iris/model';
+// Fork (Board): os quadros de cards do escritório abrem a tela do quadro (client/src/board/world-bus.ts).
+import { boardOffice } from '../board/world-bus';
 
 export * from './api';
 export type { WorldDebug } from './debug';
@@ -199,6 +201,9 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
       }
     }
     if (best) return { type: 'agent', id: best };
+    // Fork (Board): um quadro de cards (ou um papel dele), quando o quadro está nesta página
+    const onBoard = boardOffice.available() ? sim.boardWorld.pick(w.x, w.y) : null;
+    if (onBoard) return onBoard;
     const tx = Math.floor(w.x / TILE);
     const ty = Math.floor(w.y / TILE);
     for (const room of sim.rooms.values()) if (room.present && !room.ghost && inRect(room.layout.rect, tx, ty)) return { type: 'room', id: room.id };
@@ -210,6 +215,12 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
     hover = id;
     canvas.style.cursor = id ? 'pointer' : 'grab';
     hoverCbs.forEach((cb) => cb(id));
+  };
+
+  // Fork (Board): o quadro de cards sob o cursor: a dica dele (client/src/board/world-ui.ts) e o cursor de clique
+  const hoverBoard = (hit: Hit) => {
+    const onBoard = hit?.type === 'board' ? hit : null;
+    if (boardOffice.hover(onBoard ? sim.boardWorld.target(onBoard) : null, canvas, mouse)) canvas.style.cursor = hover || onBoard ? 'pointer' : 'grab';
   };
 
   /** Visita: um toque no chão leva o visitante até lá (num agente, abre o cartão dele). */
@@ -227,7 +238,8 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
 
   const detachInput = attachInput(canvas, camera, {
     pick,
-    click: (hit, at) => (visitMode ? visitClick(hit, at) : hit?.type === 'agent' && hit.id === IRIS_ID ? openIrisPanel() : setSelection(hit)),
+    // Fork (Board): o clique num quadro de cards abre a tela do quadro (a sala não é selecionada)
+    click: (hit, at) => (visitMode ? visitClick(hit, at) : hit?.type === 'board' ? boardOffice.click(sim.boardWorld.target(hit)) : hit?.type === 'agent' && hit.id === IRIS_ID ? openIrisPanel() : setSelection(hit)),
     doubleClick: (hit) => {
       if (hit?.type === 'agent' && hit.id === IRIS_ID) openIrisPanel();
       else if (hit?.type === 'agent') {
@@ -238,6 +250,7 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
     hover: (sx, sy, inside) => {
       mouse = inside ? { x: sx, y: sy } : null;
       if (!inside) setHover(null);
+      if (!inside) hoverBoard(null); // Fork (Board)
     },
     interact: () => {
       userMoved = true;
@@ -319,6 +332,7 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
       if (mouse) {
         const hit = pick(mouse.x, mouse.y);
         setHover(hit?.type === 'agent' ? hit.id : null);
+        hoverBoard(hit); // Fork (Board)
       }
       // seleção de quem já foi embora
       if (selection?.type === 'agent' && !sim.chars.has(selection.id)) setSelection(null);
@@ -462,6 +476,7 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
         suspendedAt = Date.now();
         setHover(null);
         mouse = null;
+        hoverBoard(null); // Fork (Board)
         return;
       }
       lastTs = 0;

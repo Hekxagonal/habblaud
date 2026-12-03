@@ -40,6 +40,8 @@ import { IrisQuestionsView } from './question';
 import { moodLabel } from './panel';
 import { createIrisMark, IRIS_AVATAR, irisDotStatus } from './side';
 import './iris.css';
+// Fork (Board): com o quadro de cards nesta página, o link do perfil abre o quadro daqui (client/src/board/world-bus.ts).
+import { boardOffice } from '../../board/world-bus';
 
 export const IRIS_MESSAGES_URL = '/api/iris/messages';
 export const IRIS_PROFILE_URL = '/api/iris/profile';
@@ -282,6 +284,10 @@ export class IrisProfileView {
     this.a3dBtn.setAttribute('aria-controls', 'iris-a3d');
     this.where = h('span', { class: 'iris-hero__where-text' });
     this.workflow = h('a', { class: 'iris-hero__workflow', text: 'My Workflow ↗', hidden: true, attrs: { target: '_blank', rel: 'noopener' } }) as HTMLAnchorElement;
+    // Fork (Board): com o quadro nesta página, o clique simples abre a tela dele aqui mesmo (sem aba nova)
+    this.workflow.addEventListener('click', (e) => {
+      if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && boardOffice.openBoard()) e.preventDefault();
+    });
     const heroText = h(
       'div',
       { class: 'ui-hero__text' },
@@ -472,9 +478,12 @@ export class IrisProfileView {
     const a3d = isAvatar3dOpen();
     setAttr(this.a3dBtn, 'aria-pressed', String(a3d));
     setTitle(this.a3dBtn, a3d ? tr('Fechar o Avatar 3D') : tr('Abrir o Avatar 3D'));
-    const wf = iris?.workflowUrl;
+    // Fork (Board): com o quadro de cards nesta página, o link abre o quadro daqui (a Iris nova nem manda o workflowUrl)
+    const here = boardOffice.href();
+    const wf = here ?? iris?.workflowUrl;
     setHidden(this.workflow, !wf);
     setAttr(this.workflow, 'href', wf ?? null);
+    setText(this.workflow, here ? `${tr('Quadro de cards')} ↗` : 'My Workflow ↗');
     const social = online ? irisSocialState() : null;
     setText(this.where, social ? whereText(social.where) : online ? tr('💁 No balcão da recepção') : tr('fora do escritório'));
     setHidden(this.gone, online);

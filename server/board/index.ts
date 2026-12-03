@@ -105,6 +105,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService | undef
   const ctx: BoardCtx = {
     db,
     config,
+    configError: () => configStore.error(),
     cli: createBoardCli({ gitlabHosts: () => config().gitlab.map((h) => h.host), exec: deps.exec }),
     dataDir: deps.dataDir,
     now,

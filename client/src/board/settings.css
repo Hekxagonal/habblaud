@@ -1,0 +1,462 @@
+/* Fork (Board): a aba "Configurações" do quadro (client/src/board/settings.ts).
+   A mesma ardósia do quadro, com cada seção debaixo de uma plaquinha de madeira e o texto em giz; as listas são
+   linhas separadas por um risco de giz. Os campos e botões são os do resto da tela (board.css). No celular cada linha
+   empilha os campos. */
+
+.bd-cfg {
+  --chalk: var(--bd-chalk, #e3e9df);
+  --chalk-soft: color-mix(in srgb, var(--bd-chalk, #e3e9df) 74%, transparent);
+  --chalk-line: color-mix(in srgb, var(--bd-chalk, #e3e9df) 20%, transparent);
+  min-height: 100%;
+  padding: 16px 14px 40px;
+  background-color: var(--bd-slate, #2b443c);
+  color: var(--chalk);
+}
+
+.has-sprites .bd-cfg {
+  background-image: var(--bd-spr-slate);
+  background-size: 64px 64px;
+}
+
+.bd-cfg [hidden] {
+  display: none;
+}
+
+.bd-cfg__col {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: min(940px, 100%);
+  margin: 0 auto;
+}
+
+.bd-cfg__intro,
+.bd-cfg__sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bd-cfg__head,
+.bd-cfg__subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.bd-cfg__subhead {
+  margin-top: 8px;
+}
+
+.bd-cfg__plate {
+  margin: 0;
+}
+
+.bd-cfg__sub {
+  margin: 6px 0 0;
+  font: 700 13px/1.3 var(--font-ui);
+  color: var(--chalk);
+}
+
+.bd-cfg__subhead .bd-cfg__sub {
+  margin: 0;
+}
+
+.bd-cfg__count {
+  font: 600 12px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--chalk-soft);
+}
+
+.bd-cfg__muted,
+.bd-cfg__text {
+  max-width: 78ch;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--chalk-soft);
+  overflow-wrap: anywhere;
+}
+
+.bd-cfg__text {
+  color: var(--chalk);
+}
+
+.bd-cfg__hint {
+  font-size: 11.5px;
+  color: var(--chalk-soft);
+  overflow-wrap: anywhere;
+}
+
+.bd-cfg__mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.bd-cfg__problem {
+  margin: 0;
+  font-size: 12px;
+  color: #ffc98f;
+  overflow-wrap: anywhere;
+}
+
+.bd-cfg__actions,
+.bd-cfg__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.bd-cfg__bar {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 2px dashed var(--chalk-line);
+}
+
+.bd-cfg__bar.is-dirty {
+  border-top-color: #e2b25a;
+}
+
+/* Os campos e botões sobre a ardósia. */
+.bd-cfg .bd-check__label {
+  color: var(--chalk);
+}
+
+.ui-root .bd-cfg .bd-btn:not(.bd-btn--primary):not(.bd-btn--danger) {
+  background: rgba(0, 0, 0, 0.28);
+  border-color: var(--chalk-line);
+  color: var(--chalk);
+}
+
+.ui-root .bd-cfg .bd-btn:not(.bd-btn--primary):not(.bd-btn--danger):hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.bd-cfg .bd-btn__icon {
+  color: inherit;
+}
+
+.ui-root .bd-cfg .bd-select:disabled,
+.bd-cfg .bd-input:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.ui-root .bd-cfg__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--chalk-soft);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.ui-root .bd-cfg__icon:hover:not(:disabled) {
+  color: var(--chalk);
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.ui-root .bd-cfg__icon:disabled {
+  opacity: 0.4;
+}
+
+.bd-cfg__icon svg {
+  width: auto;
+  height: 9px;
+}
+
+.bd-cfg__icon-gap {
+  width: 26px;
+}
+
+.ui-root .bd-cfg__link {
+  font: 700 11.5px/1.4 var(--font-mono);
+  color: #bfe0fb;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #bfe0fb 45%, transparent);
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.ui-root .bd-cfg__link:hover {
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------ avisos */
+
+.bd-cfg-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border: 2px solid #8a5a34;
+  background: #3a2a1e;
+  color: #ffcf9c;
+  font-size: 12px;
+}
+
+.bd-cfg-note--info {
+  border-color: #3f6e96;
+  background: #1c2f40;
+  color: #bfe0fb;
+}
+
+.bd-cfg-note__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.bd-cfg-note__icon svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-cfg-note__text {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ listas */
+
+.bd-cfg-tags,
+.bd-cfg-cands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-cfg-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bd-cfg-row {
+  display: grid;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding: 6px 2px;
+  border-top: 2px dashed var(--chalk-line);
+  font-size: 13px;
+}
+
+.bd-cfg-rows > .bd-cfg-row:first-child {
+  border-top: 0;
+}
+
+.bd-cfg-row > * {
+  min-width: 0;
+}
+
+.bd-cfg-row--interval {
+  grid-template-columns: minmax(120px, 1fr) minmax(210px, 260px) minmax(0, 1fr);
+}
+
+.bd-cfg-row--status {
+  grid-template-columns: minmax(0, 1fr) 84px minmax(150px, 200px) 26px;
+}
+
+.bd-cfg-row--add {
+  grid-template-columns: minmax(110px, 140px) minmax(0, 1fr) minmax(150px, 200px) auto;
+  border-top: 0;
+}
+
+.bd-cfg-row--option {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 150px) minmax(90px, 180px) auto;
+}
+
+.bd-cfg-row--rule {
+  grid-template-columns: minmax(120px, 150px) minmax(0, 1fr) minmax(0, 1fr) auto;
+  /* O campo do trecho pode ganhar uma linha embaixo ("expressão regular"): os vizinhos ficam na altura do campo. */
+  align-items: start;
+}
+
+.bd-cfg-row--repo {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+
+.bd-cfg-row--hidden {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.bd-cfg-row--plugin {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.bd-cfg-row__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  overflow-wrap: anywhere;
+}
+
+.bd-cfg-row__ctl {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.bd-cfg__num {
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-cfg-row__tools,
+.bd-cfg-row__tags,
+.bd-cfg-row__preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bd-cfg-row__tags {
+  justify-content: flex-end;
+}
+
+.bd-cfg-row__match {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bd-cfg-row__wide {
+  grid-column: 1 / -1;
+}
+
+/* ------------------------------------------------------------------ limpeza do armazenamento */
+
+.bd-cfg-clean {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0 10px 10px;
+  border-left: 4px solid var(--chalk-line);
+}
+
+.bd-cfg-clean .bd-cfg__actions .bd-select {
+  width: auto;
+  min-width: 190px;
+}
+
+.bd-cfg-cands {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-color: rgba(227, 233, 223, 0.35) transparent;
+}
+
+.bd-cfg-cand {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 2px;
+  border-top: 2px dashed var(--chalk-line);
+}
+
+.bd-cfg-cand .bd-cfg__hint {
+  padding-left: 24px;
+}
+
+/* ------------------------------------------------------------------ telas estreitas */
+
+@media (max-width: 720px) {
+  .bd-cfg {
+    padding: 12px 10px 32px;
+  }
+
+  .bd-cfg__col {
+    gap: 22px;
+  }
+
+  .bd-cfg-row--interval,
+  .bd-cfg-row--add,
+  .bd-cfg-row--rule,
+  .bd-cfg-row--repo,
+  .bd-cfg-row--plugin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bd-cfg-row--status {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bd-cfg-row--status > .bd-select {
+    grid-column: 1;
+  }
+
+  /* Sem o botão de tirar, a lista ocupa a linha toda (o espaço reservado para ele some). */
+  .bd-cfg-row--status > .bd-cfg__icon-gap {
+    display: none;
+  }
+
+  .bd-cfg-row--status:not(:has(.bd-cfg__icon)) > .bd-select {
+    grid-column: 1 / -1;
+  }
+
+  .bd-cfg-row--option {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 140px);
+  }
+
+  .bd-cfg-row--hidden {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .bd-cfg-row--hidden > .bd-btn {
+    justify-self: start;
+    grid-column: 1 / -1;
+  }
+
+  .bd-cfg-row__tags {
+    justify-content: flex-start;
+  }
+
+  .bd-cfg-row__tools {
+    justify-content: flex-end;
+  }
+
+  .bd-cfg-clean .bd-cfg__actions .bd-select {
+    width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .ui-root .bd-cfg__icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .bd-cfg__icon-gap {
+    width: 34px;
+  }
+
+  .bd-cfg-row--status {
+    grid-template-columns: minmax(0, 1fr) auto minmax(150px, 200px) 34px;
+  }
+
+  .bd-cfg .bd-input,
+  .ui-root .bd-cfg .bd-select {
+    min-height: 36px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 720px) {
+  .bd-cfg-row--status {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

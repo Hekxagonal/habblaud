@@ -755,8 +755,9 @@ export class Renderer {
   private furnState(f: FurnVis, now: number): number {
     if (f.kind === 'coffee_machine') return (this.sim.machineUntil.get(f.id) ?? 0) > now ? 1 : 0;
     if (f.kind === 'toilet_stall') return this.sim.stallBusy.has(f.id) ? 1 : 0;
-    // Fork (Iris): quantos papéis estão pregados no quadro de cards (client/src/iris/boards.ts)
-    if (f.kind === 'blackboard_stand') return this.sim.iris.boards.papers(f.areaId);
+    // Fork (Iris): quantos papéis estão pregados no quadro de cards (client/src/iris/boards.ts).
+    // Fork (Board): com o quadro de cards do Habblaud a ardósia vai vazia e os cards são desenhados por cima (drawFurniture).
+    if (f.kind === 'blackboard_stand') return this.sim.boardWorld.active ? 0 : this.sim.iris.boards.papers(f.areaId);
     return 0;
   }
 
@@ -789,6 +790,10 @@ export class Renderer {
         const seed = this.sim.social.arcadeSeed();
         const r = s.rects.screen;
         if (seed !== null) this.safe(() => this.art.drawScreen(ctx, { x: dx + r.x, y: dy + r.y, w: r.w, h: r.h }, 'game', now, seed));
+      } else if (f.kind === 'blackboard_stand' && s.rects?.board && this.sim.boardWorld.active) {
+        // Fork (Board): os cards de verdade na ardósia do quadro (client/src/board/world-sim.ts)
+        const r = s.rects.board;
+        this.safe(() => this.sim.boardWorld.draw(ctx, f.areaId, { x: dx + r.x, y: dy + r.y, w: r.w, h: r.h }, now, !scaled));
       }
     }
     if (scaled) ctx.restore();

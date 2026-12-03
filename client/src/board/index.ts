@@ -21,6 +21,7 @@ import { SettingsTab } from './settings';
 import { BoardStore } from './store';
 import type { BoardDeps } from './types';
 import { BoardUrl, TAB_MRS } from './url';
+import { mountBoardWorld } from './world-ui';
 
 /** O que o resto da interface usa do quadro. */
 export interface BoardUi extends UiComponent {
@@ -76,6 +77,8 @@ export function mountBoard(ctx: UiContext, pushToast: (n: Notice) => void): Boar
   const quadro = new QuadroTab(deps);
   const screen = new BoardScreen(deps, [quadro, new MrsTab(deps)], [new SettingsTab(deps)], () => quadro.focusSearch());
   const button = new BoardButton(store, () => screen.isOpen, (opener) => screen.toggle(opener));
+  // Os quadros do escritório: a dica e o clique neles (board/world-ui.ts).
+  mountBoardWorld(deps);
 
   // Os plugins acompanham a lista do servidor (ela muda com o `pluginsRev` do snapshot).
   let pluginsSig = '';

@@ -51,6 +51,19 @@ describe('getBoardCards', () => {
     const child = cards.find((c) => c.id === 'ado:101')!;
     expect(child.parent).toEqual({ id: 'ado:100', ref: 'US#100', title: 'História', type: 'User Story' });
     expect(child.children).toEqual([]);
+
+    // Com `hidden`: só os ocultos que o sync ainda devolve (nada de contexto nem do que saiu do sync).
+    insertItem(ctx, { id: 'ado:106', title: 'Oculto de contexto', context: true });
+    insertItem(ctx, { id: 'ado:107', title: 'Oculto que saiu', missingSince: '2026-03-18T00:00:00.000Z' });
+    patchItemLocal(ctx, 'ado:106', { hidden: true });
+    patchItemLocal(ctx, 'ado:107', { hidden: true });
+    const hidden = getBoardCards(ctx, undefined, { hidden: true });
+    expect(hidden.cards.map((c) => [c.id, c.title])).toEqual([['ado:104', 'Oculto']]);
+    expect(hidden.hiddenChildStates).toEqual(['qa test', 'closed']);
+    // Mostrar de novo: volta para o quadro e sai da lista.
+    patchItemLocal(ctx, 'ado:104', { hidden: false });
+    expect(getBoardCards(ctx, undefined, { hidden: true }).cards).toEqual([]);
+    expect(ids(getBoardCards(ctx).cards).sort()).toEqual(['ado:100', 'ado:101', 'ado:104']);
   });
 
   it('manda as listas da tela: estados de filho ocultos, rótulos dos papéis, janela e pastas', () => {

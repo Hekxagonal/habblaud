@@ -1,7 +1,9 @@
 // Entrada: arrastar (mouse/toque), roda/pinça (zoom no cursor), clique/duplo clique e teclado.
 import type { Camera } from './camera';
 
-export type Hit = { type: 'agent'; id: string } | { type: 'room'; id: string } | null;
+// Fork (Board): 'board' = um quadro de cards do escritório (a área dele) e, se o clique foi num papel, o card
+// (client/src/board/world-sim.ts).
+export type Hit = { type: 'agent'; id: string } | { type: 'room'; id: string } | { type: 'board'; area: string; card: string | null } | null;
 
 export interface InputHandlers {
   pick(sx: number, sy: number): Hit;

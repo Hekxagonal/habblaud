@@ -157,6 +157,18 @@ describe('getBoardSettings', () => {
     expect(getBoardSettings(createTestCtx(), EXTRA).sources).toEqual([]);
   });
 
+  it('configError: só aparece quando o board.json está inválido', () => {
+    const ctx = createTestCtx({ config: CONFIG });
+    expect('configError' in getBoardSettings(ctx, EXTRA)).toBe(false);
+    ctx.configError = () => undefined;
+    expect('configError' in getBoardSettings(ctx, EXTRA)).toBe(false);
+    ctx.configError = () => 'board.json: doneWindowDays tem que ser um inteiro de 1 a 3650';
+    const settings = getBoardSettings(ctx, EXTRA);
+    expect(settings.configError).toBe('board.json: doneWindowDays tem que ser um inteiro de 1 a 3650');
+    // Segue valendo a configuração anterior.
+    expect(settings.sources).toHaveLength(2);
+  });
+
   it('statusRows: os estados vistos nos cards (com a contagem) e os mapeamentos que nenhum card usa', () => {
     const ctx = createTestCtx({ config: CONFIG });
     seedDefaults(ctx);

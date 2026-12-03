@@ -188,10 +188,19 @@ const CLI_ENV: Record<string, string> = {
   // Sem avisos do az no stderr (ex.: a detecção do remote do git).
   AZURE_CORE_ONLY_SHOW_ERRORS: 'true',
   // O glab não pergunta nada nem pagina.
+  // (Só o GLAB_NO_PROMPT: o NO_PROMPT antigo faz o glab novo abrir o stderr com um aviso de depreciação.)
   GLAB_NO_PROMPT: '1',
-  NO_PROMPT: '1',
   PAGER: '',
 };
+
+/** A primeira linha do stderr que diz o erro (pula os avisos que as CLIs põem na frente). */
+export function firstErrorLine(stderr: string): string {
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.find((l) => !/^(deprecation )?warning\b/i.test(l)) ?? lines[0] ?? '';
+}
 
 export interface BoardCli {
   /** Roda e devolve o stdout (UTF-8). Lança CliError se bloqueado, se sair com erro ou se passar do tempo. */
@@ -241,7 +250,7 @@ export function createBoardCli(deps: BoardCliDeps): BoardCli {
     if (r.aborted) throw new CliError(`${cli} cancelado`, cli, args, stderr);
     if (r.timedOut) throw new CliError(`${cli} excedeu ${timeoutMs}ms`, cli, args, stderr);
     if (r.missing) throw new CliError(`${cli} não encontrado: instale a CLI e entre com a sua conta`, cli, args, stderr);
-    if (r.code !== 0) throw new CliError(`${cli} saiu com código ${r.code}: ${stderr.split('\n')[0] || 'sem stderr'}`, cli, args, stderr);
+    if (r.code !== 0) throw new CliError(`${cli} saiu com código ${r.code}: ${firstErrorLine(stderr) || 'sem stderr'}`, cli, args, stderr);
     return r.stdout.toString('utf8');
   };
 

@@ -1,7 +1,7 @@
 // Fork (Board): as cores do quadro num lugar só (puro, testado em palette.test.ts). As etiquetas usam as chaves de
 // BOARD_COLORS em dois fundos: os painéis escuros da interface e o papel dos cards. Cada tom de texto passa de 4,5:1
 // sobre o fundo dele (AA). O CSS destas cores é gerado aqui (paletteCss) para os valores não ficarem em dois lugares.
-import { BOARD_COLORS, type BoardColor, type BoardSource } from '../../../shared/board';
+import { BOARD_COLORS, type BoardColor, type BoardSource, type ClaudeStatus } from '../../../shared/board';
 
 /** Um tom de etiqueta: texto, fundo e linha da borda. */
 export interface Tone {
@@ -66,6 +66,11 @@ export const PLATE = '#d2a467';
 export const PLATE_INK = '#2c1d0e';
 /** O destaque da história sem filhos. */
 export const WARN = '#ef8a1d';
+/**
+ * A luz do selo do agente em cada estado: a mesma no sprite do selo (board/sprites.ts) e nos papéis dos quadros do
+ * escritório (board/world-draw.ts, que não pode importar a interface: a cena Visita também desenha o escritório).
+ */
+export const AGENT_GLOW: Readonly<Record<ClaudeStatus, string>> = { working: '#4fd18b', waiting: '#ffb547', done: '#6aa8ff', failed: '#ff6b6b' };
 
 function channel(v: number): number {
   const s = v / 255;

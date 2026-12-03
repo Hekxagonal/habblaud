@@ -56,6 +56,8 @@ export interface BoardStorageInfo {
 export interface BoardApi {
   /** GET /items */
   items(): Promise<BoardResponse>;
+  /** GET /items?hidden=1: só os cards ocultos (as Configurações oferecem "mostrar de novo"). */
+  hiddenItems(): Promise<BoardResponse>;
   /** GET /items/:id */
   item(id: string): Promise<ItemDetails>;
   /** PATCH /items/:id (só dado local). */
@@ -144,6 +146,7 @@ export function httpApi(fetchImpl?: typeof fetch): BoardApi {
   const call = <T>(method: string, path: string, opts?: RequestOptions) => boardRequest<T>(method, path, opts, fetchImpl);
   return {
     items: () => call('GET', '/items'),
+    hiddenItems: () => call('GET', '/items?hidden=1'),
     item: (id) => call('GET', `/items/${enc(id)}`),
     patchItem: async (id, patch) => void (await call('PATCH', `/items/${enc(id)}`, { body: patch })),
     itemSource: (id, refresh) => call('GET', `/items/${enc(id)}/source${query({ refresh: refresh ? '1' : undefined })}`),

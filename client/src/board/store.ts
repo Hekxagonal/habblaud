@@ -7,7 +7,7 @@
 // A tela só começa a buscar depois do primeiro `activate()` (quando o quadro é aberto): quem nunca abre não paga nada.
 import type { OfficeSnapshot } from '../../../shared/types';
 import type { BoardCard, BoardPluginInfo, BoardResponse, BoardSummary, ItemLocalUpdate, SyncResult, SyncSourceId, SyncStatusResponse } from '../../../shared/board';
-import { httpApi, type BoardApi, type NewLocalCard } from './api';
+import { httpApi, type BoardApi, type LocalCardUpdate, type NewLocalCard } from './api';
 import { MockApi } from './mock';
 
 /** O que o BoardStore usa do OfficeStore (client/src/net/store.ts); os testes passam um de mentira. */
@@ -194,6 +194,15 @@ export class BoardStore {
     // O `rev` do snapshot traz a releitura; no meio-tempo fica o que foi aplicado aqui. A pasta não tem prévia.
     if (patch.repoFolder !== undefined) await this.refresh();
     else this.scheduleRefresh();
+  }
+
+  /** Muda um card local (título, coluna) ou o liga a um card de verdade; relê os cards em seguida. */
+  async updateLocalCard(id: string, patch: LocalCardUpdate): Promise<{ linkedTo?: string }> {
+    try {
+      return await this.api.updateLocalCard(id, patch);
+    } finally {
+      await this.refresh();
+    }
   }
 
   async createLocalCard(input: NewLocalCard): Promise<{ id: string; ref: string }> {

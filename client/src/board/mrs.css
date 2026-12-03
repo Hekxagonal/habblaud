@@ -1,0 +1,458 @@
+/* Fork (Board): a aba "Merge requests" (client/src/board/mrs*.ts).
+   A moldura (filtros, botões, etiquetas, ardósia, plaquinhas e a folha de papel) é a do quadro (board.css): aqui só
+   entra o que é próprio dos MRs. Cada grupo é uma coluna da ardósia e cada MR uma folha (`.bd-card.bd-mr`).
+   A fonte de pixels fica só nas plaquinhas dos grupos (board.css `.bd-plate`, em minúsculas e sem dígitos). */
+
+/* ------------------------------------------------------------------ a aba */
+
+.bd-mrs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.bd-mrs__status {
+  flex-wrap: wrap;
+}
+
+.bd-mrs__plugin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bd-mrs__pfilter .bd-count,
+.bd-mrs__pick .bd-count {
+  min-width: 16px;
+  height: 14px;
+}
+
+.bd-mrs__pfilter .bd-count.is-zero {
+  background: var(--ui-bg-hover);
+  color: var(--ui-muted);
+}
+
+.bd-mrs__summary {
+  flex: none;
+  padding: 0 14px 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.bd-mrs__alerts {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.bd-mrs__alerts .bd-banner {
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ os grupos (colunas da ardósia) */
+
+.bd-mrs .bd-col {
+  flex: 1 0 340px;
+  max-width: none;
+}
+
+.bd-mrs__group-head {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+/* As folhas de um grupo largo ficam lado a lado. */
+.bd-mrs__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 14px 16px;
+  align-items: start;
+}
+
+.ui-root .bd-mrs__hidden {
+  flex: none;
+  padding: 1px 2px;
+  font: 600 11px/1.3 var(--font-ui);
+  color: var(--bd-chalk, #e3e9df);
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.ui-root .bd-mrs__hidden:hover {
+  color: #fff;
+}
+
+.bd-mrs__sync {
+  flex: none;
+  margin-left: auto;
+  font: 500 11px/1.3 var(--font-ui);
+  color: rgba(227, 233, 223, 0.8);
+  white-space: nowrap;
+}
+
+.bd-mrs__sync.is-failed {
+  font-weight: 700;
+  color: #ffb3b3;
+}
+
+/* ------------------------------------------------------------------ a folha de um MR */
+
+/* As branches correm como texto: um nome comprido quebra sem deixar o ícone sozinho na linha. */
+.bd-mr__branches {
+  display: block;
+  min-width: 0;
+  font: 11.5px/1.5 var(--font-mono);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.bd-mr__arrow {
+  margin: 0 6px;
+}
+
+.bd-mr__branch-icon {
+  display: inline-grid;
+  place-items: center;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+.bd-mr__branch-icon svg {
+  width: auto;
+  height: 10px;
+}
+
+/* O título cobre a folha inteira (board.css `.bd-card__open::after`): o que é clicável fica por cima. */
+.bd-mr__actions > *,
+.bd-mr__links > * {
+  position: relative;
+  z-index: 1;
+}
+
+.bd-mr__extlink {
+  display: inline-flex;
+  max-width: 100%;
+  text-decoration: none;
+}
+
+.bd-mr__actions {
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* Botões sobre o papel: tinta escura (o azul do principal continua). */
+.ui-root .bd-mr .bd-btn:not(.bd-btn--primary) {
+  background: rgba(255, 255, 255, 0.5);
+  border-color: color-mix(in srgb, var(--ink) 55%, transparent);
+  color: var(--ink);
+}
+
+.ui-root .bd-mr .bd-btn:not(.bd-btn--primary):hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: var(--ink);
+}
+
+.bd-mr .bd-btn:not(.bd-btn--primary) .bd-btn__icon {
+  color: var(--ink-muted);
+}
+
+.ui-root .bd-mr .bd-btn:focus-visible {
+  outline-color: var(--ink);
+}
+
+.bd-mr__project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+/* ------------------------------------------------------------------ os detalhes de um MR (janela) */
+
+.bd-mr-dialog {
+  width: min(1180px, calc(100vw - 24px));
+}
+
+.bd-mr-detail__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Tela larga: os dados e os cards ligados à esquerda; a descrição e os comentários à direita. */
+.bd-mr-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
+  gap: 16px 24px;
+  align-items: start;
+}
+
+.bd-mr-detail__side,
+.bd-mr-detail__main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.bd-mr-detail__title {
+  margin-bottom: 6px;
+  font: 700 13px/1.3 var(--font-ui);
+  color: var(--ui-text);
+}
+
+.bd-mr-detail__empty {
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+
+.bd-mr-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.bd-mr-dl dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.bd-mr-dl dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-mr-dl .bd-mr__branches {
+  color: var(--ui-text);
+}
+
+.bd-mr-field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bd-mr-field__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-mr-field__muted {
+  font-size: 11.5px;
+  color: var(--ui-faint);
+}
+
+/* Nome comprido de revisor quebra em vez de alargar a coluna. */
+.bd-mr-wrap,
+.bd-mr-wrap .bd-tag__text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ui-root .bd-mr-link,
+.bd-mr-link {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ui-accent);
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.bd-mr-code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  font: 11.5px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.bd-mr-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-mr-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-mr-links li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-soft);
+}
+
+.bd-mr-links__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 12.5px;
+}
+
+.bd-mr-links__ref {
+  font-weight: 600;
+}
+
+.bd-mr-links__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-mr-links__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* O texto da fonte (descrição e comentários), já limpo pelo texto rico do quadro: os parágrafos, listas, código e
+   tabelas levam o estilo de `.bd-rich` (modal.css). */
+.bd-mr-text {
+  /* O texto rico foi pensado para o papel (tinta escura); aqui ele fica sobre o painel escuro da janela. */
+  --ink: var(--ui-text);
+  --ink-muted: var(--ui-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-root .bd-rich.bd-mr-text a {
+  color: var(--ui-accent);
+}
+
+.ui-root .bd-rich.bd-mr-text a:hover {
+  color: var(--ui-text);
+}
+
+.bd-mr-text--box {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.bd-mr-comments__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+}
+
+.bd-mr-comments__head .bd-mr-detail__title {
+  margin-bottom: 0;
+}
+
+.bd-mr-comments__head .bd-mr-time {
+  font-size: 11.5px;
+  color: var(--ui-faint);
+}
+
+.bd-mr-comments__spacer {
+  flex: 1;
+}
+
+.bd-mr-banner {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.bd-mr-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-mr-comment {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-left: 3px solid var(--ui-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg-soft);
+}
+
+/* Thread de revisão ainda em aberto: a mesma cor da etiqueta "em aberto". */
+.bd-mr-comment.is-open {
+  border-left-color: #ffb27a;
+}
+
+.bd-mr-comment__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.bd-mr-comment__author {
+  font-weight: 700;
+}
+
+.bd-mr-comment__meta .bd-mr-time {
+  font-size: 11.5px;
+  color: var(--ui-faint);
+}
+
+/* ------------------------------------------------------------------ telas estreitas */
+
+@media (max-width: 900px) {
+  /* A aba inteira rola e os grupos ficam um embaixo do outro. */
+  .bd-mrs {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .bd-mrs__summary {
+    padding: 0 10px 8px;
+  }
+
+  .bd-mrs__groups {
+    flex-direction: column;
+  }
+
+  .bd-mrs .bd-col {
+    flex: none;
+    border-left: 0;
+  }
+
+  .bd-mrs .bd-col + .bd-col {
+    border-top: 2px dashed rgba(227, 233, 223, 0.16);
+  }
+
+  .bd-mrs__sync {
+    margin-left: 0;
+  }
+
+  .bd-mr-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .ui-root .bd-mrs__hidden {
+    padding: 8px 4px;
+  }
+}

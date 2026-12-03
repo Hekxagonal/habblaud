@@ -1,0 +1,141 @@
+/* Fork (Board): os quadros de cards do escritório (client/src/board/world-ui.ts): a dica ao passar o mouse num quadro
+   ou num papel. Fonte do sistema em tudo: as refs têm dígitos e "C" maiúsculo (na Pixelify o "C" parece "O" e o "5"
+   parece "S"; ver ui/styles.css). As cores vêm das variáveis da interface (.ui-root) e de board/palette.ts. */
+
+.bdw-tip {
+  position: fixed;
+  z-index: 60;
+  left: 0;
+  top: 0;
+  max-width: 290px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--ui-bg-solid, rgba(20, 24, 33, 0.97));
+  border: 1px solid var(--ui-line-strong, #3a4154);
+  box-shadow: 0 10px 26px rgba(5, 7, 12, 0.5);
+  color: var(--ui-text, #e8ecf4);
+  font: 12px/1.35 var(--font-ui, system-ui, sans-serif);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s;
+  will-change: transform;
+}
+
+.bdw-tip.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.bdw-tip__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bdw-tip__title {
+  font-weight: 700;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bdw-tip__sync {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8cc4ff;
+  white-space: nowrap;
+}
+
+.bdw-tip__text {
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bdw-tip__meta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--ui-muted, #9aa4b6);
+}
+
+.bdw-tip__list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+}
+
+/* Uma linha por card: a faixa da cor da fonte (--strip vem de board/palette.ts), a luz do selo, a ref e o título. */
+.bdw-tip__card {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 6px;
+  border-left: 3px solid var(--strip, #566074);
+}
+
+.bdw-tip__ref {
+  flex: none;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bdw-tip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-muted, #9aa4b6);
+}
+
+/* A luz do selo do agente (as cores entram pelo elemento: board/palette.ts AGENT_GLOW). Sem selo, não ocupa lugar. */
+.bdw-tip__light {
+  display: none;
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #2b3245;
+}
+
+.bdw-tip__light.is-working {
+  display: block;
+  color: var(--bdw-working);
+}
+
+.bdw-tip__light.is-waiting {
+  display: block;
+  color: var(--bdw-waiting);
+}
+
+.bdw-tip__light.is-done {
+  display: block;
+  color: var(--bdw-done);
+}
+
+.bdw-tip__light.is-failed {
+  display: block;
+  color: var(--bdw-failed);
+}
+
+.bdw-tip__hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ui-muted, #9aa4b6);
+  opacity: 0.85;
+}
+
+/* Logo depois de um clique num quadro do escritório, a tela recém-aberta ainda não recebe clique: o segundo toque de
+   um duplo clique não acerta um card dela por acidente. */
+.bd-screen.bdw-opening {
+  pointer-events: none;
+}

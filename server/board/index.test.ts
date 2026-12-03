@@ -323,6 +323,8 @@ describe('createBoardService', () => {
     // As rotas continuam respondendo com a configuração anterior.
     const call = await serve(svc);
     expect((await call<BoardResponse>('GET', '/items')).body.doneWindowDays).toBe(7);
+    // E as configurações dizem o erro, para a tela mostrar.
+    expect((await call<{ configError?: string }>('GET', '/settings')).body.configError).toMatch(/doneWindowDays tem que ser um inteiro/);
 
     put(file, JSON.stringify({ gitlab: [GITLAB('gitlab.example.com'), GITLAB('git.acme.example')], doneWindowDays: 21 }));
     tick(2_500);

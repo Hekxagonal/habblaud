@@ -11,6 +11,10 @@
 //
 // Sem a Iris (ou na Visita), nada disso existe: o layout é o do original (Sim.roomLayout, Sim.relayout). Ao abrir a
 // página, os quadros já aparecem como estão (sem a Iris correr para atualizar tudo).
+//
+// Fork (Board): com o quadro de cards dentro do Habblaud (`OfficeSnapshot.board`), os quadros existem mesmo sem a Iris e
+// mostram os cards de verdade (client/src/board/world.ts): os papéis daqui só ocupam os pregos que sobram, e a ida ao
+// quadro da recepção acompanha o sync do quadro (`board.syncing`).
 import type { IrisInfo, IrisTask } from '../../../shared/iris';
 import { irisTaskFor, irisTaskOpen, normPath } from '../../../shared/iris';
 import type { FurnitureKind } from '../art/api';
@@ -165,6 +169,11 @@ export interface BoardsHost {
   releaseTemp(ch: Character): void;
   clearPlan(ch: Character): void;
   interruptible(s: Step): boolean;
+  /**
+   * Fork (Board): o quadro de cards do Habblaud (client/src/board/world-sim.ts). `syncing` null = não há quadro nesta
+   * página, e vale o `workflowSyncing` da Iris.
+   */
+  readonly boardWorld?: { readonly syncing: boolean | null };
 }
 
 function between(rng: () => number, [a, b]: readonly [number, number]): number {
@@ -269,7 +278,9 @@ export class IrisBoards {
     this.info = iris;
     if (!this.enabled || !iris) return;
     this.desired = this.computeDesired(iris);
-    const syncing = !!iris.workflowSyncing;
+    // Fork (Board): com o quadro dentro do Habblaud quem diz que há um sync é ele (`OfficeSnapshot.board.syncing`); a
+    // Iris nova nem manda mais o `workflowSyncing`. Sem o quadro aqui, vale o campo antigo.
+    const syncing = this.host.boardWorld?.syncing ?? !!iris.workflowSyncing;
     if (!this.primed) {
       this.primed = true;
       for (const [area, want] of this.desired) this.shown.set(area, reconcile([], want));

@@ -397,6 +397,8 @@ export interface BoardSettingsResponse {
   repoRules: RepoRule[];
   /** As fontes configuradas no board.json (sem credenciais: elas ficam com as CLIs). */
   sources: { source: Exclude<BoardSource, 'local'>; origin: string; label: string }[];
+  /** O erro do board.json quando o arquivo está inválido (o quadro segue com a configuração anterior). */
+  configError?: string;
   plugins: BoardPluginInfo[];
   storage: { dbBytes: number; freeBytes: number; tables: { name: string; rows: number }[] };
 }

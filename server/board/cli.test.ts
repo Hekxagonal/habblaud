@@ -1,7 +1,7 @@
 // Fork (Board): a allowlist só de leitura das CLIs (o que passa e o que é recusado) e o executor por cima dela.
 import { describe, expect, it } from 'vitest';
 import type { PluginCliRule } from '../../shared/board-plugin';
-import { assertReadOnly, CliError, createBoardCli, type Cli, type Exec, type ExecResult } from './cli';
+import { assertReadOnly, CliError, createBoardCli, firstErrorLine, type Cli, type Exec, type ExecResult } from './cli';
 
 const HOST = 'gitlab.example.com';
 const ORG = 'https://dev.azure.com/acme';
@@ -186,5 +186,18 @@ describe('createBoardCli', () => {
     // O que escreve continua bloqueado no executor do plugin.
     await expect(plugin.run('az', ['pipelines', 'run', '--name', 'x'])).rejects.toBeInstanceOf(CliError);
     expect(f.calls).toEqual([{ file: 'az', args }]);
+  });
+});
+
+describe('firstErrorLine', () => {
+  it('pula os avisos e fica com a linha do erro', () => {
+    expect(firstErrorLine('DEPRECATION WARNING: a variável X saiu.\nGET https://gitlab.example.com/api/v4/projects/1: 404 Not Found')).toBe(
+      'GET https://gitlab.example.com/api/v4/projects/1: 404 Not Found',
+    );
+    expect(firstErrorLine('WARNING: algo\r\n\r\nERROR: falhou')).toBe('ERROR: falhou');
+  });
+  it('só aviso: devolve o aviso; vazio: vazio', () => {
+    expect(firstErrorLine('warning: só isso')).toBe('warning: só isso');
+    expect(firstErrorLine('')).toBe('');
   });
 });

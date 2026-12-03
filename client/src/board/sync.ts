@@ -44,7 +44,11 @@ export class SyncControls {
   /** O painel de detalhes aberto e de qual fonte. */
   private panel: { handle: PanelHandle; id: SyncSourceId; body: HTMLElement } | null = null;
 
-  constructor(private readonly deps: BoardDeps) {
+  /** `only`: mostra e sincroniza só estas fontes (ex.: a aba de merge requests usa só a "mrs"). */
+  constructor(
+    private readonly deps: BoardDeps,
+    private readonly only?: readonly SyncSourceId[],
+  ) {
     const list = h('div', { class: 'bd-sync__sources', role: 'group', attrs: { 'aria-label': tr('Fontes do sync') } });
     this.sources = new KeyedList<SyncSourceState, HTMLButtonElement>(list, {
       key: (s) => s.id,
@@ -61,13 +65,14 @@ export class SyncControls {
     const { store } = this.deps;
     const status = store.syncStatus;
     const now = this.deps.ui.now();
-    this.sources.sync(status?.sources ?? []);
+    const shown = (status?.sources ?? []).filter((s) => !this.only || this.only.includes(s.id));
+    this.sources.sync(shown);
     const syncing = store.syncing;
     this.syncBtn.disabled = syncing;
     this.syncBtn.classList.toggle('is-busy', syncing);
     setButtonLabel(this.syncBtn, syncing ? tr('Sincronizando…') : tr('Sincronizar'));
     // O próximo automático: o mais próximo entre as fontes.
-    const nextAt = (status?.sources ?? []).map((s) => s.nextAutoAt).filter((v): v is string => !!v).sort()[0];
+    const nextAt = shown.map((s) => s.nextAutoAt).filter((v): v is string => !!v).sort()[0];
     const text = !status ? '' : !status.autoSync ? tr('Sync automático desligado') : nextAt ? tr('Próximo automático {0}', [untilText(nextAt, now)]) : '';
     setText(this.next, text);
     setHidden(this.next, !text);
@@ -138,6 +143,7 @@ export class SyncControls {
   private async run(sources?: SyncSourceId[]): Promise<void> {
     const { store } = this.deps;
     if (store.syncing) return;
+    sources ??= this.only ? [...this.only] : undefined;
     try {
       const result = await store.sync(sources);
       const labelOf = (id: SyncSourceId) => store.syncStatus?.sources.find((s) => s.id === id)?.label ?? id;

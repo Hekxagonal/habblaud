@@ -37,6 +37,7 @@ ligação curtos, marcados com `Fork (Board)`.
 | `server/board/plugins.ts` | Carrega os plugins e liga cada um aos pontos do núcleo |
 | `server/board/http.ts` | As rotas `/api/board/*` |
 | `client/src/board/` | A tela do quadro, o card, o modal, os MRs, as configurações e os quadros do escritório |
+| `client/src/board/world*.ts` | Os quadros do escritório: as regras (`world.ts`), o estado dentro do `Sim` (`world-sim.ts`), o desenho (`world-draw.ts`), a ligação com o canvas e a Iris (`world-bus.ts`) e a dica e o clique (`world-ui.ts`) |
 
 ## Configuração: `~/.habblaud/board.json`
 
@@ -111,7 +112,7 @@ ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede
 
 | Quem | Rota | O que faz |
 | --- | --- | --- |
-| todos | `GET /api/board/items` | `BoardResponse`: os cards do quadro |
+| todos | `GET /api/board/items[?hidden=1]` | `BoardResponse`: os cards do quadro; com `hidden=1`, só os cards ocultos |
 | todos | `GET /api/board/items/:id` | `ItemDetails`: o card, as seções da descrição e a caixa de anotações |
 | página | `PATCH /api/board/items/:id` | `ItemLocalUpdate`: status manual, fixar, ocultar, nota, pasta |
 | todos | `GET /api/board/items/:id/source[?refresh=1]` | `ItemSourceResponse`: comentários e links lidos na fonte |
@@ -129,7 +130,7 @@ ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede
 | todos | `GET /api/board/merge-requests/:id/comments[?refresh=1]` | `MrCommentsResponse` |
 | todos | `GET /api/board/sync/status` | `SyncStatusResponse` |
 | página, celular | `POST /api/board/sync` | `{sources?}`: sincroniza agora e espera terminar (409 no Docker) |
-| todos | `GET /api/board/settings` | `BoardSettingsResponse` |
+| todos | `GET /api/board/settings` | `BoardSettingsResponse` (com `configError` quando o `board.json` está inválido) |
 | página | `PUT /api/board/settings` | `BoardSettingsUpdate` |
 | página | `POST /api/board/repos/scan` | Varre de novo o `reposRoot` (409 no Docker) |
 | página | `GET /api/board/storage`, `POST /api/board/storage/cleanup`, `POST /api/board/storage/vacuum` | Limpeza manual e compactação |
@@ -144,6 +145,80 @@ O snapshot (`GET /api/snapshot` e o SSE) ganha `board?: BoardSummary`: um resumo
 mudança no banco), o estado do sync, a contagem por coluna e até 3 cards em andamento por pasta, para os quadros das
 salas. A página relê `GET /api/board/items` quando o `rev` muda. Nada do quadro entra em `agents`, no feed ou no
 Habblaud World.
+
+## Os quadros no escritório
+
+Com o quadro ligado (snapshot com `board`), cada sala e a recepção têm um quadro negro de pé (`blackboard_stand`, o
+mesmo móvel dos quadros da Iris), mesmo sem a Iris. Na Visita e no timelapse não há `board`, então nada disto aparece.
+
+**O que cada quadro mostra**
+
+- **Sala:** até 3 cards em andamento da pasta de código da sala (`board.rooms`). Cada card é um papel pregado.
+- **Recepção:** até 3 cards em andamento do prédio todo (`board.lobby`) e, embaixo, uma faixa com a proporção de
+  cards em cada coluna (`board.counts`), nas cores das colunas. Enquanto o quadro sincroniza (`board.syncing`), um
+  ponto de giz gira no canto da ardósia e, com a Iris ligada, ela vai até lá.
+- **O papel:** branco com a faixa na cor da fonte (azul para Azure DevOps, laranja para GitLab) ou amarelo para um
+  card local, como os cards da tela do quadro. A luz no canto é o selo do agente: verde piscando (trabalhando),
+  âmbar piscando (aguardando), azul parada (finalizou) e vermelha parada (falhou). Sem selo, sem luz.
+
+**Que pasta é de que sala** (`matchRoomKeys`, em `client/src/board/world.ts`)
+
+As pastas são comparadas depois de normalizadas: barras `\` e `/` valem o mesmo, a barra no fim não conta e, nos
+caminhos do Windows (letra de disco ou `\\servidor`), maiúsculas e minúsculas também não. Uma pasta só casa com outra
+inteira (`C:/code/web` não é `C:/code/web-admin`). Os cards entram no quadro da sala nesta ordem:
+
+1. os da pasta da própria sala;
+2. os da pasta que contém a sala, só a mais próxima (a sala é uma subpasta ou um worktree dentro do repositório, como
+   `repo/.claude/worktrees/x`);
+3. os das pastas dentro da sala, em ordem alfabética. Quando há outra sala mais funda que contém a pasta, o card vai
+   só para essa sala.
+
+Juntando mais de uma pasta, o mesmo card não se repete e os que têm agente trabalhando ou aguardando vêm primeiro. Um
+worktree criado fora da pasta do repositório não casa com ela.
+
+**O quadro e as tarefas da Iris**
+
+Com o quadro ligado, os cards dele ocupam os primeiros pregos, na ordem do servidor. Nos pregos que sobram entram os
+cards das tarefas abertas da Iris que ela pregou naquele quadro e que o resumo não trouxe (um card sem pasta de
+código, por exemplo). O mesmo card nunca aparece duas vezes: vale o do quadro. Tarefa da Iris sem card continua fora.
+Sem `board` no snapshot, os quadros seguem só com as tarefas da Iris, como em [iris.md](iris.md).
+
+**Clique e dica**
+
+- Passar o mouse num papel mostra a referência, o título, a fonte e o selo do agente; no quadro, a lista dos cards
+  (na recepção, também a contagem por coluna).
+- Clicar (ou tocar) num papel abre os detalhes do card (`?card=<id>`).
+- Clicar no quadro de uma sala abre a tela do quadro só com as pastas daquela sala (`?board=quadro&f.rp=<pasta>`; os
+  outros filtros saem). Se nenhuma pasta do quadro é a da sala, o quadro abre sem filtro e avisa.
+- Clicar no quadro da recepção abre o quadro inteiro, sem filtros.
+
+A dica só existe com mouse, e os quadros do canvas não recebem foco do teclado: pelo teclado, o caminho é o botão
+Quadro da barra do topo.
+
+**No modo demonstração** (`?mock=1`) o simulador não tem `board`: os quadros usam o resumo do quadro de mentira
+(`client/src/board/mock.ts`), e as salas ficam com as pastas dos cards de mentira por ordem de chegada.
+
+### Parâmetros do endereço
+
+A tela do quadro guarda o estado no endereço da página (`client/src/board/url.ts`), então dá para linkar e o Voltar
+do navegador funciona. Os outros parâmetros do Habblaud (`?mock=1`, `?agent=`...) ficam como estão.
+
+| Parâmetro | O que faz |
+| --- | --- |
+| `?board=<aba>` | Abre a tela numa aba: `quadro` (padrão), `mrs`, `config` ou o painel de um plugin (`p.<plugin>.<painel>`) |
+| `?card=<id>` | Abre a tela com os detalhes desse card |
+| `?mr=<id>` | Abre a aba de merge requests com os detalhes desse MR |
+| `?dia=<AAAA-MM-DD>` | O dia de referência dos plugins (sem ele, hoje) |
+| `?f.q=` | Busca |
+| `?f.s=`, `?f.p=`, `?f.t=`, `?f.pr=` | Fonte, projeto, tipo e prioridade |
+| `?f.r=`, `?f.st=`, `?f.l=` | Papel, estado na fonte e status local |
+| `?f.rp=` | Pasta de código (relativa ao `reposRoot`) |
+| `?f.pin=1` | Só os fixados |
+| `?f.g=local` | Agrupa por status local |
+| `?f.us=0` | Mostra também os cards que já estão dentro de uma história |
+
+Filtro com vários valores repete o parâmetro (`?f.rp=acme/web&f.rp=acme/api`). Com a tela fechada, nada do quadro
+fica no endereço.
 
 ## Plugins
 

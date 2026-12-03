@@ -1,0 +1,771 @@
+/* Fork (Board): a janela de detalhes do card (client/src/board/modal.ts).
+   O miolo é um pedaço da ardósia do quadro visto de perto: o card no topo como uma folha de papel com a faixa da
+   fonte, os títulos das seções em plaquinhas de madeira, a descrição e os comentários em folhas pregadas, e o texto
+   solto em giz. Os sprites e as cores são os mesmos do quadro (variáveis --bd-spr-* e as regras de board/palette.ts).
+   No celular a janela ocupa a tela inteira. */
+
+.bd-card-dialog {
+  width: min(1120px, calc(100vw - 24px));
+  max-height: min(92vh, 1000px);
+}
+
+.bd-card-dialog > .bd-dialog__body {
+  padding: 14px 16px 20px;
+  background-color: var(--bd-slate, #2b443c);
+  scrollbar-color: rgba(227, 233, 223, 0.35) transparent;
+}
+
+.has-sprites .bd-card-dialog > .bd-dialog__body {
+  background-image: var(--bd-spr-slate);
+  background-size: 64px 64px;
+  background-attachment: local;
+}
+
+.bd-cm {
+  --chalk: var(--bd-chalk, #e3e9df);
+  --chalk-soft: color-mix(in srgb, var(--bd-chalk, #e3e9df) 74%, transparent);
+  --chalk-line: color-mix(in srgb, var(--bd-chalk, #e3e9df) 22%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  color: var(--chalk);
+}
+
+.bd-cm[hidden],
+.bd-cm [hidden] {
+  display: none;
+}
+
+.bd-cm__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 350px);
+  gap: 16px 20px;
+  align-items: start;
+}
+
+.bd-cm__main,
+.bd-cm__side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Card sem texto, filhos, vínculos nem comentários (um card local): os dados ocupam o lugar, em vez de um vazio. */
+.bd-cm__cols:not(:has(> .bd-cm__main > :not([hidden]))) {
+  grid-template-columns: minmax(0, 560px);
+}
+
+.bd-cm__cols:not(:has(> .bd-cm__main > :not([hidden]))) > .bd-cm__main {
+  display: none;
+}
+
+.bd-cm__sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ as folhas de papel */
+
+.bd-cm__sheet,
+.bd-cm-paper,
+.bd-cm-comment,
+.bd-cm-entry,
+.bd-cm-notesheet {
+  min-width: 0;
+  /* Sem os sprites: papel liso com o contorno. */
+  border: 2px solid var(--bd-outline, #2b3245);
+  padding: 6px 8px 8px;
+  background: var(--paper, #f3efe4);
+  color: var(--ink, #232836);
+  image-rendering: pixelated;
+}
+
+.has-sprites .bd-cm__sheet,
+.has-sprites .bd-cm-paper,
+.has-sprites .bd-cm-comment,
+.has-sprites .bd-cm-entry,
+.has-sprites .bd-cm-notesheet {
+  /* A sombra em degrau fica 4 px para fora, à direita e embaixo. */
+  margin: 0 4px 4px 0;
+  border: 6px solid transparent;
+  padding: 2px 6px 6px 4px;
+  background: none;
+  border-image-source: var(--paper-img);
+  border-image-slice: 3 7 7 3 fill;
+  border-image-width: 6px 14px 14px 6px;
+  border-image-outset: 0 4px 4px 0;
+  border-image-repeat: stretch;
+}
+
+/* ------------------------------------------------------------------ o cabeçalho: a folha do card */
+
+.bd-cm__sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bd-cm__sheet .bd-cm__strip {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 26px;
+  margin: -6px -8px 0;
+  padding: 2px 4px 4px 8px;
+}
+
+.has-sprites .bd-cm__sheet .bd-cm__strip {
+  margin: -4px -8px 0 -6px;
+}
+
+.bd-cm__origin {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: 700 12px/1.2 var(--font-ui);
+  color: var(--strip-ink, #fff);
+}
+
+.bd-cm__origin-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.bd-cm__origin-icon svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-cm__origin-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-root .bd-cm__open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0 8px;
+  font: 700 11.5px/1.2 var(--font-ui);
+  color: var(--strip-ink, #fff);
+  text-decoration: none;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.ui-root .bd-cm__open:hover {
+  background: rgba(0, 0, 0, 0.36);
+}
+
+.bd-cm__open svg {
+  display: block;
+  width: auto;
+  height: 10px;
+}
+
+.bd-cm__sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bd-cm__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.bd-cm__type,
+.bd-cm__when {
+  font-size: 11.5px;
+  color: var(--ink-muted, #545a6b);
+}
+
+.bd-cm__when {
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------------ títulos das seções e textos em giz */
+
+.bd-cm__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.bd-cm__plate {
+  margin: 0;
+}
+
+.bd-cm__spacer {
+  flex: 1;
+}
+
+.bd-cm__count {
+  font: 600 12px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--chalk-soft);
+}
+
+.bd-cm__muted {
+  font-size: 12px;
+  color: var(--chalk-soft);
+  overflow-wrap: anywhere;
+}
+
+.bd-cm__hint {
+  font-size: 11.5px;
+  color: var(--chalk-soft);
+  overflow-wrap: anywhere;
+}
+
+.bd-cm__hint.is-warn,
+.bd-cm .bd-field__hint.is-warn {
+  color: #ffc98f;
+}
+
+.bd-cm__sub {
+  margin: 0;
+  font: 700 12px/1.3 var(--font-ui);
+}
+
+.bd-cm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.bd-cm__inline {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bd-cm__inline .bd-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Os campos e botões sobre a ardósia. */
+.bd-cm .bd-field__label,
+.bd-cm .bd-check__label {
+  color: var(--chalk);
+}
+
+.bd-cm .bd-field__hint {
+  color: var(--chalk-soft);
+  overflow-wrap: anywhere;
+}
+
+.ui-root .bd-cm .bd-btn:not(.bd-btn--primary):not(.bd-btn--danger) {
+  background: rgba(0, 0, 0, 0.28);
+  border-color: var(--chalk-line);
+  color: var(--chalk);
+}
+
+.ui-root .bd-cm .bd-btn:not(.bd-btn--primary):not(.bd-btn--danger):hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.bd-cm .bd-btn__icon {
+  color: inherit;
+}
+
+.bd-cm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ avisos */
+
+.bd-cm__alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bd-cm-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border: 2px solid #8a5a34;
+  background: #3a2a1e;
+  color: #ffcf9c;
+  font-size: 12px;
+}
+
+.bd-cm-note--info {
+  border-color: #3f6e96;
+  background: #1c2f40;
+  color: #bfe0fb;
+}
+
+.bd-cm-note__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.bd-cm-note__icon svg {
+  width: auto;
+  height: 12px;
+}
+
+.bd-cm-note__text {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-cm-note__actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ texto rico (descrição e comentários) */
+
+.bd-rich {
+  min-width: 0;
+  font: 13px/1.5 var(--font-ui);
+  color: var(--ink, #232836);
+  overflow-wrap: anywhere;
+}
+
+.bd-rich > :first-child {
+  margin-top: 0;
+}
+
+.bd-rich > :last-child {
+  margin-bottom: 0;
+}
+
+.bd-rich p,
+.bd-rich ul,
+.bd-rich ol,
+.bd-rich pre,
+.bd-rich blockquote,
+.bd-rich table,
+.bd-rich hr {
+  margin: 0 0 8px;
+}
+
+.bd-rich div + div,
+.bd-rich div + p {
+  margin-top: 2px;
+}
+
+.bd-rich h1,
+.bd-rich h2,
+.bd-rich h3,
+.bd-rich h4,
+.bd-rich h5,
+.bd-rich h6 {
+  margin: 10px 0 4px;
+  font: 700 13.5px/1.3 var(--font-ui);
+}
+
+.bd-rich h1,
+.bd-rich h2,
+.bd-rich h4 {
+  font-size: 15px;
+}
+
+.bd-rich ul,
+.bd-rich ol {
+  padding-left: 22px;
+}
+
+.bd-rich ul {
+  list-style: square;
+}
+
+.bd-rich ol {
+  list-style: decimal;
+}
+
+.bd-rich li > ul,
+.bd-rich li > ol {
+  margin: 2px 0 0;
+}
+
+.ui-root .bd-rich a {
+  color: #1d4f9c;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ui-root .bd-rich a:hover {
+  color: #0d3577;
+}
+
+.bd-rich code {
+  padding: 0 3px;
+  font: 12px/1.4 var(--font-mono);
+  background: color-mix(in srgb, var(--ink, #232836) 10%, transparent);
+}
+
+.bd-rich pre {
+  padding: 6px 8px;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--ink, #232836) 28%, transparent);
+  background: color-mix(in srgb, var(--ink, #232836) 8%, transparent);
+}
+
+.bd-rich pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+
+.bd-rich blockquote {
+  padding: 2px 0 2px 10px;
+  border-left: 4px solid color-mix(in srgb, var(--ink, #232836) 30%, transparent);
+  color: var(--ink-muted, #545a6b);
+}
+
+.bd-rich hr {
+  height: 2px;
+  border: 0;
+  background: color-mix(in srgb, var(--ink, #232836) 24%, transparent);
+}
+
+.bd-rich table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.bd-rich th,
+.bd-rich td {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--ink, #232836) 30%, transparent);
+  text-align: left;
+  vertical-align: top;
+}
+
+.bd-rich th {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ink, #232836) 8%, transparent);
+}
+
+/* ------------------------------------------------------------------ filhos e vínculos (linhas de giz) */
+
+.bd-cm-kids,
+.bd-cm-links,
+.bd-cm-comments,
+.bd-cm-inbox {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.bd-cm-comments,
+.bd-cm-inbox {
+  gap: 8px;
+}
+
+.bd-cm-kids > li + li,
+.bd-cm-links > li + li {
+  border-top: 2px dashed var(--chalk-line);
+}
+
+.ui-root .bd-cm-kid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 6px 6px 6px 8px;
+  border-left: 4px solid transparent;
+  font: 13px/1.35 var(--font-ui);
+  color: var(--chalk);
+  text-align: left;
+}
+
+.ui-root .bd-cm-kid:hover {
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.ui-root .bd-cm-kid:focus-visible,
+.ui-root .bd-cm-link__open:focus-visible,
+.ui-root .bd-cm__inline-link:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.bd-cm-kid.is-mine {
+  border-left-color: #b79cf2;
+}
+
+.bd-cm-kid__ref {
+  font: 700 11.5px/1.4 var(--font-mono);
+  white-space: nowrap;
+}
+
+.bd-cm-kid__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-cm-kid.is-done .bd-cm-kid__title {
+  color: var(--chalk-soft);
+  text-decoration: line-through;
+}
+
+.bd-cm-kid__tags {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bd-cm-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 6px 6px 8px;
+  min-width: 0;
+}
+
+.ui-root .bd-cm-link__open,
+.ui-root .bd-cm__inline-link {
+  min-width: 0;
+  font: 600 13px/1.35 var(--font-ui);
+  color: #bfe0fb;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #bfe0fb 45%, transparent);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.ui-root span.bd-cm-link__open {
+  color: var(--chalk);
+  text-decoration: none;
+}
+
+.ui-root .bd-cm-link__open:hover,
+.ui-root .bd-cm__inline-link:hover {
+  color: #fff;
+}
+
+.bd-cm-link__label {
+  font-size: 11.5px;
+  color: var(--chalk-soft);
+}
+
+/* ------------------------------------------------------------------ comentários e anotações (folhas pequenas) */
+
+.bd-cm-comment,
+.bd-cm-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bd-cm-comment__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.bd-cm-comment__author {
+  font: 700 12px/1.3 var(--font-ui);
+  color: var(--ink, #232836);
+  overflow-wrap: anywhere;
+}
+
+.bd-cm-comment__at,
+.bd-cm-comment__ctx {
+  font-size: 11px;
+  color: var(--ink-muted, #545a6b);
+}
+
+.bd-cm-comment__ctx {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.bd-cm-entry__text,
+.bd-cm-notefree {
+  margin: 0;
+  font: 12.5px/1.45 var(--font-ui);
+  color: var(--ink, #232836);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-cm-notefree.is-empty {
+  color: var(--ink-muted, #545a6b);
+}
+
+.bd-cm-notesheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bd-cm-noteblock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bd-cm-notesheet .bd-cm__sub {
+  color: var(--ink, #232836);
+}
+
+.bd-cm-notelist {
+  margin: 0;
+  padding-left: 20px;
+  font: 12.5px/1.45 var(--font-ui);
+  color: var(--ink, #232836);
+  list-style: square;
+  overflow-wrap: anywhere;
+}
+
+.bd-cm-notelist li {
+  white-space: pre-wrap;
+}
+
+.bd-cm-notelist.is-pending li::marker {
+  color: #b0530a;
+}
+
+.bd-cm-noteedit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bd-cm-notearea {
+  min-height: 150px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: 13px/1.45 var(--font-ui);
+}
+
+/* ------------------------------------------------------------------ a tabela de dados */
+
+.bd-cm-data {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.bd-cm-data dt {
+  color: var(--chalk-soft);
+}
+
+.bd-cm-data dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bd-cm__agent,
+.bd-cm__field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.bd-cm__agent-title {
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ telas estreitas */
+
+@media (max-width: 900px) {
+  .bd-cm__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Celular: a janela vira uma folha de tela inteira. */
+@media (max-width: 640px) {
+  .bd-card-dialog {
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .bd-card-dialog > .bd-dialog__head {
+    padding: 10px 8px 8px 12px;
+  }
+
+  .bd-card-dialog > .bd-dialog__head .bd-dialog__title {
+    font-size: 14.5px;
+  }
+
+  .bd-card-dialog > .bd-dialog__body {
+    padding: 10px 10px 18px;
+  }
+
+  .bd-cm__when {
+    margin-left: 0;
+  }
+
+  .bd-cm-data {
+    grid-template-columns: minmax(84px, max-content) minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .ui-root .bd-cm-kid {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  .ui-root .bd-cm__open {
+    min-height: 30px;
+  }
+
+  .bd-cm-link {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+}

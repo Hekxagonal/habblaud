@@ -135,7 +135,8 @@ export function createBoardRoutes(deps: BoardRoutesDeps): BoardRoutes & { list()
 
   // ":id" casa com um pedaço qualquer do caminho. A ordem não importa: nenhum padrão cobre outro.
   const table: [pattern: string, methods: Partial<Record<Method, Handler>>][] = [
-    ['items', { GET: read(() => getBoardCards(ctx, plugins.cardExtras)) }],
+    // ?hidden=1: só os cards ocultos (para a tela de Configurações mostrar de novo).
+    ['items', { GET: read(({ query }) => getBoardCards(ctx, plugins.cardExtras, { hidden: query.get('hidden') === '1' })) }],
     [
       'items/:id',
       {

@@ -7,7 +7,9 @@ repositório `assistent-iris`. A Iris cuida das tarefas dos agentes, que ficam l
 O que aparece no escritório:
 
 - **Card no agente:** o agente principal de uma sessão que a Iris acompanha ganha o selo do card (ex.: `L-62`) e o
-  estado da tarefa, na barra lateral e nos detalhes, com o link do card.
+  estado da tarefa, na barra lateral e nos detalhes, com o link do card. Com o quadro de cards do Habblaud ligado
+  ([board.md](board.md)), o clique no card abre os detalhes dele na própria página (`?card=<id>`); sem o quadro, vale
+  o link que a Iris mandou (`IrisTask.card.url`).
 - **Card na sala:** a placa da sala mostra os cards abertos daquela pasta.
 - **A Iris na recepção:** a Iris fica atrás do balcão da recepção. O que ela diz (avisos de tarefa, lembretes, respostas)
   aparece como balão. A etiqueta do nome dela tem o ícone do app (a íris roxa) no lugar do selo da conta.
@@ -37,13 +39,17 @@ O que aparece no escritório:
   `renderer/common/modelStage.ts`); o resto em `client/src/iris/avatar3d/`.
 - **Quadros de cards:** com a Iris ligada (e fora da Visita), cada escritório ganha um quadro negro de pé
   (`blackboard_stand`) num espaço vazio, perto da parede de cima e longe da porta, e a recepção ganha outro. O quadro
-  só existe com a Iris: sem ela as salas ficam como no original. Cada card aberto de um agente da sala é um papel no
+  só existe com a Iris ou com o quadro de cards do Habblaud: sem os dois as salas ficam como no original. Cada card
+  aberto de um agente da sala é um papel no
   quadro (até 3). Os papéis não mudam sozinhos: quando um agente começa a trabalhar num card, a Iris vai até a sala e
   prega o papel; quando a tarefa termina, ela volta para tirar; quando a anotação do card (`IrisTask.note`) muda, ela
   vai escrever no papel. O agente com o card pregado vai ler o quadro de vez em quando e volta para a mesa. O quadro
   da recepção mostra os cards em andamento de todo o prédio (até 3); a Iris passa por lá de vez em quando quando está
   ociosa e sempre que o My Workflow começa uma sincronização (`IrisStatePush.workflowSyncing`). Ao abrir o
-  escritório, os quadros já começam em dia. Código em `client/src/iris/boards.ts`.
+  escritório, os quadros já começam em dia. Código em `client/src/iris/boards.ts`. Com o quadro de cards do Habblaud
+  ligado (snapshot com `board`), os quadros mostram os cards de verdade de cada pasta e os papéis da Iris só ocupam
+  os pregos que sobram, sem repetir card; a ida dela ao quadro da recepção passa a seguir `board.syncing`. Ver "Os
+  quadros no escritório" em [board.md](board.md).
 
 E na Iris:
 
@@ -107,6 +113,15 @@ Tipos em [`shared/iris.ts`](../shared/iris.ts).
 - Um agente é ligado a uma tarefa da Iris pelo `sessionId`. Sem sessão conhecida, vale a tarefa aberta da mesma pasta
   (`irisTaskFor` em `shared/iris.ts`).
 - `HABBLAUD_IRIS=0` desliga tudo: as rotas respondem 404 e o snapshot fica sem `iris`.
+- `workflowUrl` e `workflowSyncing` são do tempo em que o quadro era o My Workflow, um app à parte. Continuam aceitos
+  (uma Iris antiga, ou o quadro desligado com `HABBLAUD_BOARD=0`), mas com o quadro de cards ligado no Habblaud
+  ([board.md](board.md)) deixam de valer:
+  - o link "My Workflow ↗" do perfil da Iris vira "Quadro de cards ↗" e abre a tela do quadro na própria página; o
+    `workflowUrl` não é usado;
+  - o `workflowSyncing` é ignorado: a Iris vai ao quadro da recepção quando `board.syncing` do snapshot é verdadeiro;
+  - o card de uma tarefa (`IrisTask.card`) abre os detalhes na própria página, pelo `id` dele (`?card=<id>`); o
+    `card.url` só é usado quando não há quadro nesta página. Ctrl+clique e o botão do meio abrem o mesmo endereço em
+    outra aba.
 
 ## Manter o fork em dia
 

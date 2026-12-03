@@ -3,8 +3,11 @@
 // estado visual (as três fontes, as cinco colunas, história com e sem filhos, os selos do agente, status manual,
 // fixado, anotações, prioridade, checklist, estado sem mapa, sem pasta) e um plugin pequeno usa todos os pontos da API.
 import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
-import type { BoardClientPluginFactory } from '../../../shared/board-plugin';
+import type { BoardClientPlugin, BoardClientPluginFactory } from '../../../shared/board-plugin';
 import type { BoardApi, NewLocalCard } from './api';
+import { MOCK_IRIS_NOTE, mockItemDetails, mockItemSource } from './modal-mock';
+import { MOCK_MR_DESCRIPTION, mockMoreMrs, mockMrComments, mockMrSyncs } from './mrs-mock';
+import { MockSettings } from './settings-mock';
 
 const HOUR = 3_600_000;
 const GITLAB_HOST = 'gitlab.example.com';
@@ -122,7 +125,8 @@ export function mockCards(now: number): BoardCard[] {
       repoFolder: 'loja/web',
       hours: 0.4,
       minutes: 45,
-      note: 'O erro só aparece com cupom e frete grátis juntos.',
+      note: MOCK_IRIS_NOTE,
+      analysis: { lastAnalyzedAt: iso(now, 20) },
     }),
     az({ n: 4160, ref: 'BUG#4160', title: 'Busca não acha produto com acento', type: 'Bug', sourceState: 'Active', sourceStatus: 'doing', priority: 2, local: local('waiting', null, now), inboxCount: 2, repoFolder: 'loja/web', hours: 0.1 }),
     az({ n: 4098, ref: 'BUG#4098', title: 'Imagem do produto some no modo escuro', type: 'Bug', sourceState: 'Code Review', sourceStatus: 'review', roles: ['reviewer'], priority: 3, repoFolder: 'loja/web', hours: 20 }),
@@ -271,7 +275,7 @@ export function mockMergeRequests(now: number): MergeRequestsResponse {
   });
   return {
     mergeRequests: [
-      mr(88, 'Cache do catálogo por categoria', { links: [{ itemId: `gitlab:${GITLAB_HOST}:199`, ref: 'api#199', title: 'Cache do catálogo por categoria', type: 'Issue', state: 'Development::Em revisão', url: null, stored: true }] }),
+      mr(88, 'Cache do catálogo por categoria', { description: MOCK_MR_DESCRIPTION, links: [{ itemId: `gitlab:${GITLAB_HOST}:199`, ref: 'api#199', title: 'Cache do catálogo por categoria', type: 'Issue', state: 'Development::Em revisão', url: null, stored: true }] }),
       mr(91, 'Fila para o envio de e-mails', { draft: true, sourceBranch: 'feat/fila-emails', updatedAt: iso(now, 1) }),
       mr(84, 'Webhook de pagamento aprovado', { status: 'merged', sourceState: 'merged', author: 'Bruno Lima', roles: ['reviewer'], reviewers: [{ name: 'Ana Souza', vote: 'approved', required: true }], closedAt: iso(now, 30), mergeCommit: '4f2a9c1' }),
       {
@@ -287,13 +291,13 @@ export function mockMergeRequests(now: number): MergeRequestsResponse {
         sourceBranch: 'fix/total-frete-gratis',
         links: [{ itemId: 'ado:4133', ref: 'BUG#4133', title: 'Total do pedido arredonda errado com frete grátis', type: 'Bug', state: 'Active', url: null, stored: true }],
       },
+      // Os outros estados que a aba de MRs desenha (board/mrs-mock.ts).
+      ...mockMoreMrs(now, MOCK_PLUGIN_ID),
     ],
     days: 30,
     running: false,
-    syncs: [
-      { origin: 'acme', last: { startedAt: iso(now, 0.5), ok: true, error: null }, lastOkAt: iso(now, 0.5) },
-      { origin: GITLAB_HOST, last: { startedAt: iso(now, 0.5), ok: true, error: null }, lastOkAt: iso(now, 0.5) },
-    ],
+    // Por origem, como o servidor manda ("azure:<org>", "gitlab:<host>"); a do GitLab falhou.
+    syncs: mockMrSyncs(now),
   };
 }
 
@@ -307,6 +311,11 @@ export class MockApi implements BoardApi {
   private board: BoardResponse;
   private status: SyncStatusResponse;
   private seq = 20;
+  /** Os cards ocultos (GET /items?hidden=1), com um já oculto para a lista das Configurações não começar vazia. */
+  private hidden: BoardCard[];
+  /** O que a aba Configurações salvou (board/settings-mock.ts). */
+  private readonly config = new MockSettings();
+  private sourceReads = 0;
   /** Sobe a cada mudança (o `rev` do resumo). */
   rev = 1;
   syncing: SyncSourceId[] = [];
@@ -319,6 +328,7 @@ export class MockApi implements BoardApi {
   ) {
     this.board = mockBoard(this.now());
     this.status = mockSyncStatus(this.now());
+    this.hidden = [make(this.now(), 'azure', 'Loja', 'Loja', { n: 4031, ref: 'TASK#4031', title: 'Trocar o ícone do carrinho', type: 'Task', sourceState: 'New', sourceStatus: 'todo', hours: 400 })];
   }
 
   private bump(): void {
@@ -342,6 +352,15 @@ export class MockApi implements BoardApi {
     return this.board;
   }
 
+  async hiddenItems(): Promise<BoardResponse> {
+    return { ...this.board, cards: this.hidden };
+  }
+
+  /** Um card do quadro, um oculto ou um filho de contexto (os detalhes abrem para os três). */
+  private anyCard(id: string): BoardCard {
+    return this.board.cards.find((c) => c.id === id) ?? this.hidden.find((c) => c.id === id) ?? this.contextCard(id) ?? this.find(id);
+  }
+
   /** Um filho que não é card do quadro (veio só como contexto da história): vira um card para os detalhes. */
   private contextCard(id: string): BoardCard | null {
     for (const parent of this.board.cards) {
@@ -354,25 +373,23 @@ export class MockApi implements BoardApi {
   }
 
   async item(id: string): Promise<ItemDetails> {
-    const card = this.board.cards.find((c) => c.id === id) ?? this.contextCard(id) ?? this.find(id);
-    const at = (h: number) => iso(this.now(), h);
-    return {
-      card,
-      sections: [
-        { title: 'Descrição', format: 'markdown', content: `Card de demonstração **${card.ref}**.\n\n- O texto de verdade vem da fonte.\n- Aqui é só um exemplo.` },
-        ...(card.type === 'Bug' ? [{ title: 'Passos para reproduzir', format: 'markdown' as const, content: '1. Abrir a loja\n2. Pôr um produto no carrinho\n3. Conferir o total' }] : []),
-      ],
-      createdAt: at(400),
-      firstSeenAt: at(390),
-      syncedAt: at(0.5),
-      missingSince: null,
-      inbox: Array.from({ length: card.inboxCount }, (_, i) => ({ id: `nota-${i}`, at: at(1 + i), source: i % 2 ? ('user' as const) : ('agent' as const), author: i % 2 ? 'Ana Souza' : 'Agente', text: 'Anotação de demonstração esperando a Iris.' })),
-    };
+    return mockItemDetails(this.anyCard(id), this.now());
   }
 
   async patchItem(id: string, patch: Parameters<BoardApi['patchItem']>[1]): Promise<void> {
+    const wasHidden = this.hidden.find((c) => c.id === id);
+    if (wasHidden) {
+      // "Mostrar de novo": o card volta para o quadro.
+      if (patch.hidden !== false) return;
+      this.hidden = this.hidden.filter((c) => c.id !== id);
+      this.board = { ...this.board, cards: [...this.board.cards, wasHidden] };
+      return this.bump();
+    }
     const card = this.find(id);
-    if (patch.hidden) return this.replace(id, null);
+    if (patch.hidden) {
+      this.hidden = [...this.hidden, card];
+      return this.replace(id, null);
+    }
     const next: BoardCard = { ...card, local: { ...card.local } };
     if (patch.manualStatus !== undefined) next.local.manual = patch.manualStatus;
     if (patch.pinned !== undefined) next.pinned = patch.pinned;
@@ -385,24 +402,16 @@ export class MockApi implements BoardApi {
     this.replace(id, next);
   }
 
-  async itemSource(id: string): Promise<ItemSourceResponse> {
-    const card = this.find(id);
-    if (card.source === 'local') return { available: false, reason: 'Card local: não há nada para ler na fonte.' };
-    return {
-      available: true,
-      comments: [
-        { author: 'Bruno Lima', at: iso(this.now(), 5), format: 'markdown', content: 'Consegui reproduzir em homologação.' },
-        { author: 'Ana Souza', at: iso(this.now(), 3), format: 'markdown', content: 'Vou olhar hoje à tarde.' },
-      ],
-      links: [{ group: 'code', label: 'Merge request', ref: 'api!88', title: 'Cache do catálogo por categoria', state: 'opened', url: `https://${GITLAB_HOST}/acme/loja/api/-/merge_requests/88`, itemId: null }],
-      fetchedAt: iso(this.now(), 0.1),
-      cached: true,
-    };
+  async itemSource(id: string, refresh?: boolean): Promise<ItemSourceResponse> {
+    await wait(refresh ? 500 : 150);
+    return mockItemSource(this.anyCard(id), this.now(), !!refresh, ++this.sourceReads);
   }
 
   async requestAnalysis(id: string): Promise<Awaited<ReturnType<BoardApi['requestAnalysis']>>> {
     const card = this.find(id);
-    const next: BoardCard = { ...card, analysis: { status: 'requested', since: new Date(this.now()).toISOString() } };
+    if (card.analysis?.status === 'running') throw new Error('a Iris já está analisando este card');
+    if (!card.inboxCount && !card.note) throw new Error('não há anotações para analisar');
+    const next: BoardCard = { ...card, analysis: { ...card.analysis, status: 'requested', since: new Date(this.now()).toISOString() } };
     this.replace(id, next);
     return { id, ref: card.ref, title: card.title, project: card.project, note: card.note, inbox: [], analysis: next.analysis };
   }
@@ -437,15 +446,12 @@ export class MockApi implements BoardApi {
     return mockMergeRequests(this.now());
   }
 
-  async mrComments(id: string): Promise<Awaited<ReturnType<BoardApi['mrComments']>>> {
+  async mrComments(id: string, refresh = false): Promise<Awaited<ReturnType<BoardApi['mrComments']>>> {
     const mr = mockMergeRequests(this.now()).mergeRequests.find((m) => m.id === id);
     if (!mr) throw new Error('MR não encontrado');
-    return {
-      mr: { id, ref: mr.ref, title: mr.title, url: mr.url, status: mr.status },
-      comments: [{ author: 'Bruno Lima', at: iso(this.now(), 2), format: 'markdown', content: 'Faltou cobrir o caso sem categoria.', context: 'src/catalogo.ts:42', status: 'active' }],
-      fetchedAt: iso(this.now(), 0.1),
-      cached: true,
-    };
+    // Ler "na fonte" demora um pouco, como de verdade.
+    await wait(refresh ? 700 : 150);
+    return mockMrComments(mr, this.now(), refresh);
   }
 
   async syncStatus(): Promise<SyncStatusResponse> {
@@ -476,33 +482,42 @@ export class MockApi implements BoardApi {
     return { ok: results.every((r) => r.ok), results };
   }
 
-  async settings(): Promise<BoardSettingsResponse> {
-    return mockSettings(this.now(), this.board);
-  }
-
-  async saveSettings(update: Parameters<BoardApi['saveSettings']>[0]): Promise<BoardSettingsResponse> {
-    if (update.localStatusOptions) {
-      this.board = { ...this.board, localStatusOptions: update.localStatusOptions };
-      this.bump();
-    }
-    if (update.autoSync !== undefined) this.status = { ...this.status, autoSync: update.autoSync };
+  private baseSettings(): BoardSettingsResponse {
     return { ...mockSettings(this.now(), this.board), autoSync: this.status.autoSync };
   }
 
+  async settings(): Promise<BoardSettingsResponse> {
+    return this.config.view(this.baseSettings());
+  }
+
+  async saveSettings(update: Parameters<BoardApi['saveSettings']>[0]): Promise<BoardSettingsResponse> {
+    this.config.save(update, this.baseSettings());
+    if (update.autoSync !== undefined) this.status = { ...this.status, autoSync: update.autoSync };
+    if (update.localStatusOptions) this.board = { ...this.board, localStatusOptions: update.localStatusOptions };
+    // O mapa novo vale para os cards na hora (o servidor refaz a coluna de cada um ao salvar).
+    if (update.statusMap) this.board = { ...this.board, cards: this.board.cards.map((c) => this.config.applyStatus(c)) };
+    if (update.localStatusOptions || update.statusMap) this.bump();
+    else this.changed();
+    return this.settings();
+  }
+
   async scanRepos(): Promise<unknown> {
-    return { root: REPOS_ROOT, count: this.board.repoFolders.length };
+    await wait(400);
+    this.config.scan(this.now());
+    return { root: REPOS_ROOT, count: this.board.repoFolders.length, withRemote: this.board.repoFolders.filter((f) => f.startsWith('loja/')).length };
   }
 
   async storage(): Promise<Awaited<ReturnType<BoardApi['storage']>>> {
-    return mockSettings(this.now(), this.board).storage;
+    return { ...this.config.storage(this.baseSettings(), this.now()) };
   }
 
-  async storageCleanup(): Promise<unknown> {
-    return { deleted: 0, skipped: 0 };
+  async storageCleanup(body?: unknown): Promise<unknown> {
+    return this.config.cleanup(body, this.now());
   }
 
   async storageVacuum(): Promise<unknown> {
-    return { before: 1_480_000, after: 1_210_000 };
+    await wait(400);
+    return this.config.vacuum();
   }
 
   async plugins(): Promise<BoardPluginInfo[]> {
@@ -549,11 +564,14 @@ const extrasOf = (v: unknown): DemoExtras => (v && typeof v === 'object' ? (v as
  */
 export const mockPluginFactory: BoardClientPluginFactory = (ctx) => {
   const sumOf = (minutes: number | undefined) => (minutes && minutes > 0 ? minutes : 0);
+  /** Os MRs que a ação "Conferir a publicação" já viu publicados (fica só na memória da página). */
+  const published = new Set<string>();
+  const deployed = (mr: MergeRequestView, extras: unknown): boolean => !!extrasOf(extras).deployed || published.has(mr.id);
   return {
     locales: {
-      en: { 'Horas: {0}': 'Hours: {0}', 'Horas em {0}: {1} de {2}': 'Hours on {0}: {1} of {2}', 'Dia anterior': 'Previous day', 'Dia seguinte': 'Next day', Hoje: 'Today', 'Resumo das horas': 'Hours summary', 'Em produção': 'In production', 'Só em produção': 'In production only', 'Horas do card': 'Card hours', 'Ver o pipeline': 'View the pipeline', 'Aguardando publicação': 'Waiting for release', Publicado: 'Released', 'Sincronizar horas': 'Sync hours' },
-      es: { 'Horas: {0}': 'Horas: {0}', 'Horas em {0}: {1} de {2}': 'Horas el {0}: {1} de {2}', 'Dia anterior': 'Día anterior', 'Dia seguinte': 'Día siguiente', Hoje: 'Hoy', 'Resumo das horas': 'Resumen de horas', 'Em produção': 'En producción', 'Só em produção': 'Solo en producción', 'Horas do card': 'Horas de la tarjeta', 'Ver o pipeline': 'Ver el pipeline', 'Aguardando publicação': 'Esperando publicación', Publicado: 'Publicado', 'Sincronizar horas': 'Sincronizar horas' },
-      fr: { 'Horas: {0}': 'Heures : {0}', 'Horas em {0}: {1} de {2}': 'Heures le {0} : {1} sur {2}', 'Dia anterior': 'Jour précédent', 'Dia seguinte': 'Jour suivant', Hoje: "Aujourd'hui", 'Resumo das horas': 'Résumé des heures', 'Em produção': 'En production', 'Só em produção': 'En production uniquement', 'Horas do card': 'Heures de la carte', 'Ver o pipeline': 'Voir le pipeline', 'Aguardando publicação': 'En attente de publication', Publicado: 'Publié', 'Sincronizar horas': 'Synchroniser les heures' },
+      en: { 'Horas: {0}': 'Hours: {0}', 'Horas em {0}: {1} de {2}': 'Hours on {0}: {1} of {2}', 'Dia anterior': 'Previous day', 'Dia seguinte': 'Next day', Hoje: 'Today', 'Resumo das horas': 'Hours summary', 'Em produção': 'In production', 'Só em produção': 'In production only', 'Horas do card': 'Card hours', 'Ver o pipeline': 'View the pipeline', 'Aguardando publicação': 'Waiting for release', Publicado: 'Released', 'Sincronizar horas': 'Sync hours', 'Conferir a publicação': 'Check the release', 'Falta publicar': 'Not released yet' },
+      es: { 'Horas: {0}': 'Horas: {0}', 'Horas em {0}: {1} de {2}': 'Horas el {0}: {1} de {2}', 'Dia anterior': 'Día anterior', 'Dia seguinte': 'Día siguiente', Hoje: 'Hoy', 'Resumo das horas': 'Resumen de horas', 'Em produção': 'En producción', 'Só em produção': 'Solo en producción', 'Horas do card': 'Horas de la tarjeta', 'Ver o pipeline': 'Ver el pipeline', 'Aguardando publicação': 'Esperando publicación', Publicado: 'Publicado', 'Sincronizar horas': 'Sincronizar horas', 'Conferir a publicação': 'Comprobar la publicación', 'Falta publicar': 'Falta publicar' },
+      fr: { 'Horas: {0}': 'Heures : {0}', 'Horas em {0}: {1} de {2}': 'Heures le {0} : {1} sur {2}', 'Dia anterior': 'Jour précédent', 'Dia seguinte': 'Jour suivant', Hoje: "Aujourd'hui", 'Resumo das horas': 'Résumé des heures', 'Em produção': 'En production', 'Só em produção': 'En production uniquement', 'Horas do card': 'Heures de la carte', 'Ver o pipeline': 'Voir le pipeline', 'Aguardando publicação': 'En attente de publication', Publicado: 'Publié', 'Sincronizar horas': 'Synchroniser les heures', 'Conferir a publicação': 'Vérifier la publication', 'Falta publicar': 'Reste à publier' },
     },
     cardTags(card, extras) {
       // As horas do card e as dos filhos (a história soma as tarefas dela).
@@ -617,17 +635,33 @@ export const mockPluginFactory: BoardClientPluginFactory = (ctx) => {
     ],
     mrStatus(mr, extras) {
       if (mr.status !== 'merged') return null;
-      return extrasOf(extras).deployed ? { text: ctx.tr('Publicado'), color: 'green', pending: false } : { text: ctx.tr('Aguardando publicação'), color: 'gold', pending: true, order: 1 };
+      return deployed(mr, extras) ? { text: ctx.tr('Publicado'), color: 'green', pending: false } : { text: ctx.tr('Aguardando publicação'), color: 'gold', pending: true, order: 1 };
     },
-    mrTags(_mr, extras) {
-      return extrasOf(extras).deployed ? [{ text: ctx.tr('Em produção'), color: 'green' }] : [];
+    mrTags(mr, extras) {
+      return deployed(mr, extras) ? [{ text: ctx.tr('Em produção'), color: 'green' }] : [];
     },
     mrFields(mr) {
       return [{ label: 'Pipeline', value: { text: `#${mr.ref.replace(/\D/g, '')}`, href: `${mr.url}/pipelines` } }];
     },
     mrActions(mr) {
-      return [{ label: ctx.tr('Ver o pipeline'), href: `${mr.url}/pipelines` }];
+      const actions: ReturnType<NonNullable<BoardClientPlugin['mrActions']>> = [{ label: ctx.tr('Ver o pipeline'), href: `${mr.url}/pipelines` }];
+      // Uma ação que roda algo (`run`): "confere" a publicação de um MR mergeado e o status muda.
+      if (mr.status === 'merged' && !deployed(mr, mr.plugins?.[ctx.id])) {
+        actions.unshift({
+          label: ctx.tr('Conferir a publicação'),
+          primary: true,
+          run: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+            published.add(mr.id);
+            ctx.refresh();
+          },
+        });
+      }
+      return actions;
     },
-    mrFilters: [{ id: 'producao', label: 'Só em produção', count: true, match: (_mr, extras) => !!extrasOf(extras).deployed }],
+    mrFilters: [
+      { id: 'producao', label: 'Só em produção', count: true, match: (mr, extras) => deployed(mr, extras) },
+      { id: 'publicar', label: 'Falta publicar', count: true, match: (mr, extras) => mr.status === 'merged' && !deployed(mr, extras) },
+    ],
   };
 };

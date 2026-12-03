@@ -172,10 +172,16 @@ function roleLabels(ctx: BoardCtx): Record<string, string> {
   return labels;
 }
 
-/** GET /items — todos os cards do quadro, lidos do banco local, com as listas de que a tela precisa. */
-export function getBoardCards(ctx: BoardCtx, extras?: CardExtras): BoardResponse {
+// Os cards que eu ocultei (PATCH /items/:id {hidden: true}) e que o sync ainda devolve; os locais arquivados entram.
+const hiddenRows = (c: CardContext): Row[] => [...c.byId.values()].filter((row) => !row.item.context && !!row.local?.hidden);
+
+/**
+ * GET /items — todos os cards do quadro, lidos do banco local, com as listas de que a tela precisa. Com `hidden`
+ * (GET /items?hidden=1), no lugar deles vão só os cards ocultos, para a tela oferecer "mostrar de novo".
+ */
+export function getBoardCards(ctx: BoardCtx, extras?: CardExtras, opts: { hidden?: boolean } = {}): BoardResponse {
   const c = loadCardContext(ctx);
-  const cards = boardRows(c).map((row) => toBoardCard(row, c));
+  const cards = (opts.hidden ? hiddenRows(c) : boardRows(c)).map((row) => toBoardCard(row, c));
   applyExtras(ctx, cards, extras);
   const config = ctx.config();
   return {

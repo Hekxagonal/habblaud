@@ -39,6 +39,8 @@ import { EXIT_RADIUS, NO_INTENT, stepFree, tileAt, VISITOR_LANYARD, type Visitor
 import { tr } from '../../../../shared/i18n';
 // Fork (Iris): a personagem do balcão da recepção (client/src/iris/stage.ts).
 import { IrisStage } from '../../iris/stage';
+// Fork (Board): os cards do quadro nos quadros das salas e da recepção (client/src/board/world-sim.ts).
+import { BoardWorld } from '../../board/world-sim';
 
 /**
  * Efeito visual pontual pedido pela simulação ao render (drenado a cada frame): confete (shell
@@ -145,6 +147,8 @@ export class Sim {
   visitLight: VisitLight = 'live';
   /** Fork (Iris): a Iris atrás do balcão (fora de `chars`, como o visitante; nunca na Visita). */
   readonly iris: IrisStage;
+  /** Fork (Board): os cards de verdade nos quadros das salas e da recepção (client/src/board/world-sim.ts). */
+  readonly boardWorld = new BoardWorld((area) => this.iris.boards.pinned(area));
 
   /** `storage` das carteiras: null = só em memória (o timelapse não mexe nas moedinhas de verdade). */
   constructor(
@@ -174,8 +178,11 @@ export class Sim {
     this.now = now;
     const first = !this.initialized;
     this.initialized = true;
-    // Fork (Iris): com a Iris ligada (e fora da Visita), as salas e a recepção ganham o quadro de cards (iris/boards.ts)
-    if (this.iris.boards.setEnabled(!this.visit && !!input.iris)) {
+    // Fork (Board): o resumo do quadro de cards deste snapshot (a Visita mostra o prédio de outra pessoa: sem quadro)
+    this.boardWorld.sync(this.visit ? null : snap);
+    // Fork (Iris): com a Iris ligada (e fora da Visita), as salas e a recepção ganham o quadro de cards (iris/boards.ts).
+    // Fork (Board): com o quadro de cards do Habblaud também, mesmo sem a Iris.
+    if (this.iris.boards.setEnabled(!this.visit && (!!input.iris || this.boardWorld.active))) {
       for (const rs of this.rooms.values()) rs.layout = this.roomLayout(rs.id, rs.slot, rs.seed, rs.theme);
       this.relayout(true);
     }
