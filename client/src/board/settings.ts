@@ -3,8 +3,8 @@
 // regras de pasta do código, os cards ocultos, os plugins e o armazenamento (limpeza manual e compactação).
 //
 // Os dados vêm de GET /settings, /items?hidden=1, /plugins e /storage, e são relidos quando o `rev` do quadro sobe.
-// Cada seção tem o próprio rascunho: o que foi mexido e ainda não salvo fica na tela mesmo que os dados cheguem de
-// novo. Digitar não refaz a seção (o cursor fica onde está): só os botões de salvar e os avisos são acertados.
+// Cada seção tem o próprio rascunho, e uma barra fixa embaixo salva (ou descarta) todos de uma vez: o que foi mexido
+// e ainda não salvo fica na tela mesmo que os dados cheguem de novo. Digitar não refaz a seção (o cursor fica onde está): só os botões de salvar e os avisos são acertados.
 // Sem `canWrite()` (pelo celular) tudo aparece só para leitura. As regras puras estão em board/settings-model.ts.
 import { intlLocale, tr } from '../../../shared/i18n';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../../../shared/board';
 import { h } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { idleDone } from './filters';
 import { displaySourceState, pixelFontSafe, sourceLabel, statusLabel } from './labels';
 import { Part, type Built } from './part';
 import './settings.css';
@@ -50,6 +51,7 @@ import {
   selectedIds,
   setStatusRow,
   statusKey,
+  statusMapDirty,
   statusMapPayload,
   unmappedRows,
   type IntervalDraft,
@@ -152,6 +154,16 @@ interface SaveBar {
   sync(): void;
 }
 
+/** O que uma seção tem para salvar. */
+interface Check {
+  dirty: boolean;
+  problem: string | null;
+  update: BoardSettingsUpdate;
+}
+
+/** As seções que a barra de baixo salva. */
+const DRAFT_SECTIONS = ['sync', 'status', 'options', 'repos'] as const;
+
 export class SettingsTab implements BoardTab {
   readonly id = TAB_SETTINGS;
   private el: HTMLElement | null = null;
@@ -165,8 +177,6 @@ export class SettingsTab implements BoardTab {
   // Os rascunhos (null = igual ao servidor).
   private syncDraft: { autoSync: boolean; intervals: Record<string, IntervalDraft> } | null = null;
   private statusDraft: StatusDraft[] | null = null;
-  /** A última edição do mapa: a resposta de uma anterior não apaga a mais nova. */
-  private statusSeq = 0;
   private optionsDraft: LocalStatusOption[] | null = null;
   private rulesDraft: RepoRule[] | null = null;
   /** O estado novo que está sendo digitado no mapa de status. */
@@ -179,7 +189,7 @@ export class SettingsTab implements BoardTab {
   private busy = new Set<string>();
   /** Sobe quando a seção muda de forma (linha a mais, a menos, trocada de lugar): entra na assinatura dela. */
   private revs: Record<Section, number> = { sync: 0, status: 0, options: 0, repos: 0, hidden: 0, storage: 0 };
-  private bars: Partial<Record<Section, SaveBar>> = {};
+  private bar: SaveBar | null = null;
   private lastRev: number | null = null;
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSeq = 0;
@@ -206,7 +216,7 @@ export class SettingsTab implements BoardTab {
   mount(root: HTMLElement): void {
     const parts = [this.intro, this.pConfig, this.pSync, this.pStatus, this.pOptions, this.pRepos, this.pHidden, this.pPlugins, this.pStorage];
     for (const p of parts) p.reset();
-    this.el = h('div', { class: 'bd-cfg' }, h('div', { class: 'bd-cfg__col' }, ...parts.map((p) => p.el)));
+    this.el = h('div', { class: 'bd-cfg' }, h('div', { class: 'bd-cfg__col' }, ...parts.map((p) => p.el)), (this.bar = this.saveBar()).el);
     root.append(this.el);
     this.lastRev = this.deps.store.summary?.rev ?? null;
     void this.load();
@@ -219,6 +229,7 @@ export class SettingsTab implements BoardTab {
     this.loading = false;
     this.el?.remove();
     this.el = null;
+    this.bar = null;
   }
 
   // ---------------------------------------------------------------- dados
@@ -298,40 +309,83 @@ export class SettingsTab implements BoardTab {
     }
   }
 
-  /** Salva um pedaço das configurações (PUT /settings) e fica com a resposta como o estado novo. */
-  private save(section: Section, update: BoardSettingsUpdate, clear: () => void, done: string): Promise<boolean> {
-    return this.run(section, section, async () => {
-      const data = await this.deps.api.saveSettings(update);
-      this.data = data;
-      clear();
+  /** O que está mexido e ainda não salvo, de todas as seções juntas. */
+  private pending(): Check {
+    const d = this.data;
+    const all: Check = { dirty: false, problem: null, update: {} };
+    if (!d) return all;
+    for (const c of [this.syncCheck(d), this.statusCheck(d), this.optionsCheck(d), this.rulesCheck(d)]) {
+      if (!c.dirty) continue;
+      all.dirty = true;
+      all.problem ??= c.problem;
+      Object.assign(all.update, c.update);
+    }
+    return all;
+  }
+
+  private drafts(): Record<(typeof DRAFT_SECTIONS)[number], string> {
+    return { sync: JSON.stringify(this.syncDraft), status: JSON.stringify(this.statusDraft), options: JSON.stringify(this.optionsDraft), repos: JSON.stringify(this.rulesDraft) };
+  }
+
+  private dropDraft(section: (typeof DRAFT_SECTIONS)[number]): void {
+    if (section === 'sync') this.syncDraft = null;
+    else if (section === 'status') this.statusDraft = null;
+    else if (section === 'options') this.optionsDraft = null;
+    else this.rulesDraft = null;
+  }
+
+  /** Salva tudo o que mudou num pedido só (PUT /settings) e fica com a resposta como o estado novo. */
+  private async saveAll(): Promise<void> {
+    const { dirty, problem, update } = this.pending();
+    if (!dirty || problem || this.busy.has('save')) return;
+    const sent = this.drafts();
+    this.busy.add('save');
+    this.bar?.sync();
+    try {
+      this.data = await this.deps.api.saveSettings(update);
+      // O que foi mexido enquanto salvava continua no rascunho.
+      const now = this.drafts();
+      for (const s of DRAFT_SECTIONS) if (now[s] === sent[s]) this.dropDraft(s);
+      this.deps.toast('info', tr('Configurações salvas.'));
       // As opções de status local e as colunas dos cards vêm com os cards: relê o quadro.
       void this.deps.store.refresh();
       void this.deps.store.refreshSync();
-      return done;
-    });
+    } catch (err) {
+      this.deps.toast('warn', msg(err));
+    } finally {
+      this.busy.delete('save');
+      for (const s of DRAFT_SECTIONS) this.bump(s);
+      this.bar?.sync();
+    }
   }
 
-  /** A barra de "Salvar / Descartar" de uma seção, com o aviso do que impede salvar. */
-  private saveBar(section: Section, state: () => { dirty: boolean; problem: string | null }, onSave: () => void, onDiscard: () => void): SaveBar {
-    const save = button(tr('Salvar'), onSave, { primary: true, small: true });
-    save.dataset.focus = `${section}-save`;
-    const discard = button(tr('Descartar'), onDiscard, { small: true });
-    discard.dataset.focus = `${section}-discard`;
-    const problem = h('span', { class: 'bd-cfg__problem', role: 'status' });
-    const bar: SaveBar = {
-      el: h('div', { class: 'bd-cfg__bar' }, save, discard, problem),
-      sync: () => {
-        const s = state();
-        const busy = this.busy.has(section);
-        save.disabled = !s.dirty || !!s.problem || busy;
-        discard.disabled = !s.dirty || busy;
-        problem.textContent = s.dirty && s.problem ? s.problem : '';
-        bar.el.classList.toggle('is-dirty', s.dirty);
-      },
+  private discardAll(): void {
+    this.addError = null;
+    for (const s of DRAFT_SECTIONS) {
+      this.dropDraft(s);
+      this.bump(s);
+    }
+    this.bar?.sync();
+  }
+
+  /** A barra fixa embaixo da tela: salva ou descarta tudo o que mudou, com o aviso do que impede salvar. */
+  private saveBar(): SaveBar {
+    const save = button(tr('Salvar'), () => void this.saveAll(), { primary: true });
+    const discard = button(tr('Descartar'), () => this.discardAll());
+    const status = h('span', { class: 'bd-cfg__barmsg', role: 'status' });
+    const el = h('div', { class: 'bd-cfg__bar', hidden: true }, h('div', { class: 'bd-cfg__barin' }, status, discard, save));
+    const sync = () => {
+      const s = this.pending();
+      const busy = this.busy.has('save');
+      el.hidden = !this.data || !this.deps.canWrite();
+      save.disabled = !s.dirty || !!s.problem || busy;
+      discard.disabled = !s.dirty || busy;
+      const text = busy ? tr('Salvando…') : !s.dirty ? tr('Nada para salvar.') : (s.problem ?? tr('Há mudanças não salvas.'));
+      if (status.textContent !== text) status.textContent = text;
+      el.classList.toggle('is-dirty', s.dirty);
     };
-    bar.sync();
-    this.bars[section] = bar;
-    return bar;
+    sync();
+    return { el, sync };
   }
 
   /** Um botão de escolha (a lista da tela), sem o rótulo em cima: para as linhas das tabelas. */
@@ -379,6 +433,7 @@ export class SettingsTab implements BoardTab {
       } else if (!d) out.push(h('p', { class: 'bd-cfg__muted', role: 'status', text: tr('Carregando as configurações…') }));
       return out;
     });
+    this.bar?.sync();
     if (!d) return;
 
     this.pConfig.draw([d.sources, d.configError, d.reposRoot], () => this.buildConfig(d));
@@ -389,7 +444,8 @@ export class SettingsTab implements BoardTab {
     this.pHidden.draw([this.hidden, canWrite, busy('hidden'), this.revs.hidden], () => this.buildHidden(canWrite));
     const pluginErrors = [...this.deps.plugins.errors.entries()];
     this.pPlugins.draw([d.plugins, pluginErrors], () => this.buildPlugins(d.plugins, new Map(pluginErrors)));
-    this.pStorage.draw([d.storage, this.storage, canWrite, busy('storage'), this.revs.storage], () => this.buildStorage(d, canWrite));
+    const idle = canWrite ? this.idleCards() : [];
+    this.pStorage.draw([d.storage, this.storage, canWrite, busy('storage'), this.revs.storage, idle.map((c) => [c.id, c.title, c.sourceState, c.updatedAt])], () => this.buildStorage(d, canWrite, idle));
   }
 
   // ---------------------------------------------------------------- fontes e board.json
@@ -412,7 +468,7 @@ export class SettingsTab implements BoardTab {
     return this.syncDraft ?? { autoSync: d.autoSync, intervals: Object.fromEntries(d.intervals.map((i) => [i.key, intervalDraft(i.seconds)])) };
   }
 
-  private syncCheck(d: BoardSettingsResponse): { dirty: boolean; problem: string | null; update: BoardSettingsUpdate } {
+  private syncCheck(d: BoardSettingsResponse): Check {
     const s = this.syncState(d);
     const update: BoardSettingsUpdate = {};
     let problem: string | null = null;
@@ -437,7 +493,7 @@ export class SettingsTab implements BoardTab {
     const out: Built[] = [heading(tr('Sync automático'))];
     const auto = checkbox(tr('Sincronizar sozinho, de tempos em tempos'), (on) => {
       edit().autoSync = on;
-      this.bars.sync?.sync();
+      this.bar?.sync();
     });
     auto.set(s.autoSync);
     auto.input.disabled = !canWrite;
@@ -457,7 +513,7 @@ export class SettingsTab implements BoardTab {
         const cur = edit();
         cur.intervals[info.key] = { ...(cur.intervals[info.key] ?? draft), value: input.value };
         input.setAttribute('aria-invalid', String(!!intervalError(cur.intervals[info.key], info)));
-        this.bars.sync?.sync();
+        this.bar?.sync();
       });
       const unit = this.pick({
         label: tr('Unidade de {0}', [info.label]),
@@ -485,45 +541,25 @@ export class SettingsTab implements BoardTab {
     }
     out.push(list);
     out.push(para(tr('O intervalo dos cards vale também para os MRs e PRs. Os intervalos das fontes de plugins aparecem aqui quando o plugin está ligado.')));
-    if (canWrite) {
-      out.push(
-        this.saveBar(
-          'sync',
-          () => this.syncCheck(d),
-          () => {
-            const check = this.syncCheck(d);
-            if (check.dirty && !check.problem) void this.save('sync', check.update, () => (this.syncDraft = null), tr('Sync automático salvo.'));
-          },
-          () => {
-            this.syncDraft = null;
-            this.bump('sync');
-          },
-        ).el,
-      );
-    }
     return out;
   }
 
   // ---------------------------------------------------------------- mapa de status
 
+  private statusCheck(d: BoardSettingsResponse): Check {
+    const draft = this.statusDraft;
+    if (!draft || !statusMapDirty(draft, d.statusRows)) return { dirty: false, problem: null, update: {} };
+    return { dirty: true, problem: null, update: { statusMap: statusMapPayload(draft) } };
+  }
+
   private buildStatus(d: BoardSettingsResponse, canWrite: boolean): Built[] {
     const rows: readonly StatusDraft[] = this.statusDraft ?? d.statusRows;
-    // Salva na hora: a lista é longa e um "Salvar" no fim dela ficava fora da tela, com a escolha parecendo salva.
     const edit = (next: StatusDraft[]) => {
       this.statusDraft = next;
-      const seq = ++this.statusSeq;
-      const drop = () => {
-        if (seq === this.statusSeq) this.statusDraft = null;
-      };
-      void this.save('status', { statusMap: statusMapPayload(next) }, drop, tr('Mapa de status salvo. As colunas dos cards já foram refeitas.')).then((ok) => {
-        if (ok) return;
-        drop();
-        this.bump('status');
-      });
+      this.bump('status');
     };
     const out: Built[] = [heading(tr('Mapa de status'))];
     out.push(para(tr('Cada estado que vem da fonte cai em uma coluna do quadro. Estado sem coluna fica em "A fazer", com um aviso no card.')));
-    if (canWrite) out.push(para(tr('A escolha é salva na hora.')));
     const missing = unmappedRows(rows);
     if (missing.length) out.push(notice('warn', missing.length === 1 ? tr('1 estado em uso ainda não tem coluna.') : tr('{0} estados em uso ainda não têm coluna.', [missing.length])));
 
@@ -608,12 +644,13 @@ export class SettingsTab implements BoardTab {
 
   // ---------------------------------------------------------------- opções de status local
 
-  private optionsCheck(d: BoardSettingsResponse): { dirty: boolean; problem: string | null } {
+  private optionsCheck(d: BoardSettingsResponse): Check {
     const draft = this.optionsDraft;
-    if (!draft) return { dirty: false, problem: null };
+    if (!draft) return { dirty: false, problem: null, update: {} };
     const first = localOptionErrors(draft).find((e) => e);
     const problem = first === 'empty' ? tr('Toda opção precisa de um nome.') : first === 'long' ? tr('O nome tem até {0} caracteres.', [LOCAL_LABEL_MAX]) : first === 'duplicate' ? tr('Há dois status com o mesmo nome.') : first === 'color' ? tr('Escolha uma cor da lista.') : null;
-    return { dirty: !sameJson(localOptionsPayload(draft), d.localStatusOptions), problem };
+    const payload = localOptionsPayload(draft);
+    return { dirty: !sameJson(payload, d.localStatusOptions), problem, update: { localStatusOptions: payload } };
   }
 
   private buildOptions(d: BoardSettingsResponse, canWrite: boolean): Built[] {
@@ -641,7 +678,7 @@ export class SettingsTab implements BoardTab {
         next[i] = { ...next[i], label: input.value };
         const text = preview.querySelector('.bd-tag__text');
         if (text) text.textContent = input.value.trim() || tr('sem nome');
-        this.bars.options?.sync();
+        this.bar?.sync();
       });
       const color = this.pick({
         label: tr('Cor de {0}', [opt.label.trim() || tr('sem nome')]),
@@ -673,32 +710,19 @@ export class SettingsTab implements BoardTab {
       add.dataset.focus = 'opt-add';
       out.push(h('div', { class: 'bd-cfg__actions' }, add));
       out.push(para(tr('Tirar ou renomear uma opção não muda os cards que já a usam: eles continuam com o status antigo até você trocar.')));
-      out.push(
-        this.saveBar(
-          'options',
-          () => this.optionsCheck(d),
-          () => {
-            const check = this.optionsCheck(d);
-            if (this.optionsDraft && check.dirty && !check.problem) void this.save('options', { localStatusOptions: localOptionsPayload(this.optionsDraft) }, () => (this.optionsDraft = null), tr('Status locais salvos.'));
-          },
-          () => {
-            this.optionsDraft = null;
-            this.bump('options');
-          },
-        ).el,
-      );
     }
     return out;
   }
 
   // ---------------------------------------------------------------- pastas do código
 
-  private rulesCheck(d: BoardSettingsResponse): { dirty: boolean; problem: string | null } {
+  private rulesCheck(d: BoardSettingsResponse): Check {
     const draft = this.rulesDraft;
-    if (!draft) return { dirty: false, problem: null };
+    if (!draft) return { dirty: false, problem: null, update: {} };
     const first = draft.map(ruleError).find((e) => e);
     const problem = first === 'match' ? tr('Toda regra precisa do trecho a procurar.') : first === 'long' ? tr('O trecho tem até {0} caracteres.', [RULE_MATCH_MAX]) : first === 'regex' ? tr('Há uma expressão regular inválida.') : first === 'folder' ? tr('Toda regra precisa de uma pasta.') : null;
-    return { dirty: !sameJson(rulesPayload(draft), d.repoRules), problem };
+    const payload = rulesPayload(draft);
+    return { dirty: !sameJson(payload, d.repoRules), problem, update: { repoRules: payload } };
   }
 
   private buildRepos(d: BoardSettingsResponse, canWrite: boolean): Built[] {
@@ -736,7 +760,7 @@ export class SettingsTab implements BoardTab {
         next[i] = { ...next[i], match: input.value };
         kind.textContent = isRegexRule(input.value) ? tr('expressão regular') : '';
         input.setAttribute('aria-invalid', String(ruleError({ ...next[i], folder: next[i].folder || 'x' }) !== null));
-        this.bars.repos?.sync();
+        this.bar?.sync();
       });
       const folder = this.pick({
         label: tr('Pasta da regra {0}', [i + 1]),
@@ -767,20 +791,6 @@ export class SettingsTab implements BoardTab {
       const add = button(tr('Adicionar regra'), () => edit([...cur(), { source: 'any', match: '', folder: '' }], `rule-${cur().length}`), { small: true, icon: BOARD_ICONS.plus });
       add.dataset.focus = 'rule-add';
       out.push(h('div', { class: 'bd-cfg__actions' }, add));
-      out.push(
-        this.saveBar(
-          'repos',
-          () => this.rulesCheck(d),
-          () => {
-            const check = this.rulesCheck(d);
-            if (this.rulesDraft && check.dirty && !check.problem) void this.save('repos', { repoRules: rulesPayload(this.rulesDraft) }, () => (this.rulesDraft = null), tr('Regras de pasta salvas.'));
-          },
-          () => {
-            this.rulesDraft = null;
-            this.bump('repos');
-          },
-        ).el,
-      );
     }
 
     // --- as pastas achadas no disco
@@ -877,7 +887,35 @@ export class SettingsTab implements BoardTab {
 
   // ---------------------------------------------------------------- armazenamento
 
-  private buildStorage(d: BoardSettingsResponse, canWrite: boolean): Built[] {
+  /** Os concluídos que o quadro esconde por estarem parados, o mais antigo primeiro. */
+  private idleCards(): BoardCard[] {
+    const board = this.deps.store.board;
+    if (!board) return [];
+    return board.cards.filter(idleDone(this.deps.ui.now(), board.doneWindowDays)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  }
+
+  /** Só a contagem e a lista: apagado enquanto está no sync, o card voltaria no próximo, sem as notas. */
+  private buildIdle(cards: readonly BoardCard[]): HTMLElement {
+    const box = h(
+      'div',
+      { class: 'bd-cfg-clean' },
+      h('div', { class: 'bd-cfg__subhead' }, h('h4', { class: 'bd-cfg__sub', text: tr('Concluídos parados') }), h('span', { class: 'bd-cfg__count', text: String(cards.length) })),
+      para(tr('Cards concluídos sem mudança há mais de {0} dias: ficam escondidos do quadro, mas a busca os acha. Os que vêm da fonte só podem ser apagados quando saem do sync.', [this.deps.store.board?.doneWindowDays ?? 0])),
+    );
+    if (!cards.length) {
+      box.append(para(tr('Nenhum card concluído parado.')));
+      return box;
+    }
+    const list = h('ul', { class: 'bd-cfg-cands' });
+    for (const c of cards) {
+      const open = h('button', { class: 'bd-cfg__link', type: 'button', text: c.ref, attrs: { 'data-focus': `idle-open-${c.id}`, 'aria-label': tr('Detalhes de {0}: {1}', [c.ref, c.title]) }, on: { click: () => this.deps.openCard(c.id) } });
+      list.append(h('li', { class: 'bd-cfg-cand bd-cfg-cand--idle' }, h('span', {}, open, ` · ${c.title}`), h('span', { class: 'bd-cfg__hint', text: [sourceLabel(c.source), c.projectShort || c.project, displaySourceState(c.sourceState), tr('última atividade em {0}', [dateOnly(c.updatedAt)])].filter(Boolean).join(' · ') })));
+    }
+    box.append(list);
+    return box;
+  }
+
+  private buildStorage(d: BoardSettingsResponse, canWrite: boolean, idle: readonly BoardCard[]): Built[] {
     const locale = intlLocale();
     const full = this.storage.data;
     const info = full ?? d.storage;
@@ -912,6 +950,7 @@ export class SettingsTab implements BoardTab {
     if (!full?.candidates) return out;
     out.push(h('h3', { class: 'bd-cfg__sub', text: tr('Limpeza') }), para(tr('Nada é apagado sozinho. Aqui aparece o que já pode sair: marque o que quiser e confirme. Na fonte nada muda.')));
     for (const kind of CLEANUP_KINDS) out.push(this.buildCleanup(kind, full));
+    out.push(this.buildIdle(idle));
     return out;
   }
 

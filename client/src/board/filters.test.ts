@@ -13,6 +13,7 @@ import {
   defaultFilters,
   dialogFilterCount,
   filterCards,
+  idleDone,
   filterOptions,
   localKeys,
   manualKey,
@@ -256,5 +257,33 @@ describe('histórias concluídas', () => {
     const recent = card({ id: 'b', sourceStatus: 'done', priority: 3, updatedAt: '2026-12-01T00:00:00.000Z' });
     const done = buildColumns([old, recent], 'source', [], 14).find((c) => c.key === 'done');
     expect(done?.cards.map((c) => c.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('concluídos parados', () => {
+  const old = '2026-11-10T00:00:00.000Z';
+  const idle = idleDone(NOW, 14);
+  const ids = (cards: BoardCard[], f = defaultFilters()) => filterCards(cards, f, idle).map((c) => c.id);
+
+  it('saem do quadro depois da janela, e a busca ainda os acha', () => {
+    const list = [card({ id: 'velho', title: 'Etiqueta antiga', sourceStatus: 'done', updatedAt: old }), card({ id: 'novo', sourceStatus: 'done' }), card({ id: 'aberto', sourceStatus: 'todo', updatedAt: old })];
+    expect(ids(list)).toEqual(['novo', 'aberto']);
+    expect(visibleTotal(list, defaultFilters(), idle)).toBe(2);
+    expect(ids(list, { ...defaultFilters(), q: 'etiqueta antiga' })).toEqual(['velho']);
+  });
+
+  it('o fixado, o que tem selo do agente e o de data ilegível ficam', () => {
+    const base = { sourceStatus: 'done', updatedAt: old } as const;
+    expect(idle(card(base))).toBe(true);
+    expect(idle(card({ ...base, pinned: true }))).toBe(false);
+    expect(idle(card({ ...base, local: { claude: 'done', claudeTaskId: 't', agent: null, manual: null } }))).toBe(false);
+    expect(idle(card({ ...base, updatedAt: '' }))).toBe(false);
+    expect(idleDone(NOW, 0)(card(base))).toBe(false);
+  });
+
+  it('a história escondida não leva junto o filho que ainda vale ver', () => {
+    const story = card({ id: 'ado:60', type: 'User Story', sourceStatus: 'done', updatedAt: old });
+    const child = card({ id: 'ado:61', sourceStatus: 'validation', parent: { id: 'ado:60', ref: 'US#60', title: 'História', type: 'User Story', url: '' } as BoardCard['parent'] });
+    expect(ids([story, child])).toEqual(['ado:61']);
   });
 });

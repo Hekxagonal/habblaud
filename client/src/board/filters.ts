@@ -94,32 +94,46 @@ export function activeFilterCount(f: BoardFilters): number {
 /** Colunas em que ainda há trabalho por fazer no card. */
 const OPEN_WORK: ReadonlySet<string> = new Set(['todo', 'doing', 'review']);
 
+const DAY_MS = 86_400_000;
+
 /**
- * O que a tela deixa de fora antes de qualquer filtro: o card local cujo selo foi limpo (só aparece com algum filtro
+ * Os concluídos parados: sem mudança na fonte há mais de `days` dias. Fixado ou com selo do agente não conta (pede
+ * atenção). Uma data que não dá para ler também não. O quadro os esconde e a limpeza das configurações os conta.
+ */
+export function idleDone(now: number, days: number): (card: BoardCard) => boolean {
+  const cutoff = now - days * DAY_MS;
+  return (c) => days > 0 && c.sourceStatus === 'done' && !c.pinned && !c.local.claude && Date.parse(c.updatedAt) < cutoff;
+}
+
+const NEVER = (): boolean => false;
+
+/**
+ * O que a tela deixa de fora antes de qualquer filtro: o concluído parado (`idle`; a busca o acha), o card local cujo selo foi limpo (só aparece com algum filtro
  * ligado) e, com o modo ligado e sem busca, o card do Azure cuja história está no quadro. Trabalho por fazer dentro de
  * uma história já concluída continua na coluna dele: lá no "Concluído" ninguém o veria.
  */
-export function viewHider(cards: readonly BoardCard[], f: BoardFilters): (card: BoardCard) => boolean {
+export function viewHider(cards: readonly BoardCard[], f: BoardFilters, idle: (card: BoardCard) => boolean = NEVER): (card: BoardCard) => boolean {
   const filtering = activeFilterCount(f) > 0;
   const searching = f.q.trim() !== '';
-  const onBoard = new Map(cards.map((c) => [c.id, c]));
+  // Dentro de uma história escondida ninguém veria o card: ela não conta como no quadro.
+  const onBoard = new Map(cards.filter((c) => !idle(c)).map((c) => [c.id, c]));
   const underStory = (c: BoardCard): boolean => {
     if (c.source !== 'azure' || !c.parent || !isStoryType(c.parent.type)) return false;
     const story = onBoard.get(c.parent.id);
     return !!story && !(story.sourceStatus === 'done' && OPEN_WORK.has(c.sourceStatus));
   };
-  return (c) => (c.hiddenUnlessFiltered && !filtering) || (f.hideUnderStory && !searching && underStory(c));
+  return (c) => (!searching && idle(c)) || (c.hiddenUnlessFiltered && !filtering) || (f.hideUnderStory && !searching && underStory(c));
 }
 
 /** Quantos cards a tela mostraria sem filtro nenhum (o "de N" do contador). */
-export function visibleTotal(cards: readonly BoardCard[], f: BoardFilters): number {
-  const hidden = viewHider(cards, f);
+export function visibleTotal(cards: readonly BoardCard[], f: BoardFilters, idle?: (card: BoardCard) => boolean): number {
+  const hidden = viewHider(cards, f, idle);
   return cards.filter((c) => !hidden(c)).length;
 }
 
-export function filterCards(cards: readonly BoardCard[], f: BoardFilters): BoardCard[] {
+export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?: (card: BoardCard) => boolean): BoardCard[] {
   const q = f.q.trim().toLowerCase();
-  const hidden = viewHider(cards, f);
+  const hidden = viewHider(cards, f, idle);
   return cards.filter((c) => {
     if (hidden(c)) return false;
     if (f.pinned && !c.pinned) return false;

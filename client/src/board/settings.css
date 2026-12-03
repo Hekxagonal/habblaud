@@ -7,8 +7,10 @@
   --chalk: var(--bd-chalk, #e3e9df);
   --chalk-soft: color-mix(in srgb, var(--bd-chalk, #e3e9df) 74%, transparent);
   --chalk-line: color-mix(in srgb, var(--bd-chalk, #e3e9df) 20%, transparent);
+  display: flex;
+  flex-direction: column;
   min-height: 100%;
-  padding: 16px 14px 40px;
+  padding: 16px 14px 0;
   background-color: var(--bd-slate, #2b443c);
   color: var(--chalk);
 }
@@ -25,9 +27,11 @@
 .bd-cfg__col {
   display: flex;
   flex-direction: column;
+  flex: 1 0 auto;
   gap: 26px;
   width: min(940px, 100%);
   margin: 0 auto;
+  padding-bottom: 32px;
 }
 
 .bd-cfg__intro,
@@ -102,22 +106,49 @@
   overflow-wrap: anywhere;
 }
 
-.bd-cfg__actions,
-.bd-cfg__bar {
+.bd-cfg__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
 }
 
+/* A barra de salvar: presa embaixo da tela, de ponta a ponta, por cima do que rola. */
 .bd-cfg__bar {
-  margin-top: 4px;
-  padding-top: 8px;
-  border-top: 2px dashed var(--chalk-line);
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin: 0 -14px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--bd-slate, #2b443c) 72%, #000);
+  border-top: 2px solid var(--chalk-line);
 }
 
 .bd-cfg__bar.is-dirty {
   border-top-color: #e2b25a;
+}
+
+.bd-cfg__barin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(940px, 100%);
+  margin: 0 auto;
+}
+
+.bd-cfg__barmsg {
+  flex: 1;
+  min-width: 0;
+  color: var(--chalk-soft);
+}
+
+.bd-cfg__bar.is-dirty .bd-cfg__barmsg {
+  color: #f0c878;
+}
+
+/* O campo focado pelo teclado não para atrás da barra. */
+.bd-cfg__col :is(input, button) {
+  scroll-margin-bottom: 72px;
 }
 
 /* Os campos e botões sobre a ardósia. */
@@ -373,11 +404,20 @@
   padding-left: 24px;
 }
 
+.bd-cfg-cand--idle .bd-cfg__hint {
+  padding-left: 0;
+}
+
 /* ------------------------------------------------------------------ telas estreitas */
 
 @media (max-width: 720px) {
   .bd-cfg {
-    padding: 12px 10px 32px;
+    padding: 12px 10px 0;
+  }
+
+  .bd-cfg__bar {
+    margin: 0 -10px;
+    padding: 10px;
   }
 
   .bd-cfg__col {

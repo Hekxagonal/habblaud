@@ -22,6 +22,7 @@ import {
   selectedIds,
   setStatusRow,
   statusKey,
+  statusMapDirty,
   statusMapPayload,
   unmappedRows,
   type StatusDraft,
@@ -80,6 +81,16 @@ describe('mapa de status', () => {
       { source: 'gitlab', sourceState: 'closed', sourceStatus: 'done' },
       { source: 'gitlab', sourceState: 'Novo', sourceStatus: 'todo' },
     ]);
+  });
+
+  it('só está sujo quando o mapa muda (ordem e contagem não contam)', () => {
+    expect(statusMapDirty(saved, saved)).toBe(false);
+    expect(statusMapDirty([...saved].reverse(), saved)).toBe(false);
+    expect(statusMapDirty(saved.map((r) => ({ ...r, cardCount: 99 })), saved)).toBe(false);
+    expect(statusMapDirty(setStatusRow(saved, 'azure:Blocked', 'todo'), saved)).toBe(true);
+    expect(statusMapDirty(removeStatusRow(saved, 'azure:Resolved'), saved)).toBe(true);
+    // Uma linha sem coluna a mais ou a menos não muda o mapa.
+    expect(statusMapDirty(saved.filter((r) => r.sourceStatus !== null), saved)).toBe(false);
   });
 
   it('estados em uso sem coluna', () => {

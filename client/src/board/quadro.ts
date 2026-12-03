@@ -10,7 +10,7 @@ import { h, KeyedList, setAttr, setHidden, setText } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { CardView, type CardActions, type CardMeta } from './card';
 import { FilterBar } from './filterbar';
-import { REPO_NONE, activeFilterCount, buildColumns, clearFilters, filterCards, projectKey, visibleTotal, type BoardColumn } from './filters';
+import { REPO_NONE, activeFilterCount, buildColumns, clearFilters, filterCards, idleDone, projectKey, visibleTotal, type BoardColumn } from './filters';
 import { pixelFontSafe, sourceLabel } from './labels';
 import { NewCardButton } from './newcard';
 import { boardColor } from './palette';
@@ -123,8 +123,9 @@ export class QuadroTab implements BoardTab {
     const board = store.board;
     const f = url.filters;
     const all = board?.cards ?? [];
-    const shown = board ? filterCards(all, f) : [];
-    const total = board ? visibleTotal(all, f) : 0;
+    const idle = idleDone(now, board?.doneWindowDays ?? 0);
+    const shown = board ? filterCards(all, f, idle) : [];
+    const total = board ? visibleTotal(all, f, idle) : 0;
     this.filters.render(shown.length, total);
     this.renderBars();
 

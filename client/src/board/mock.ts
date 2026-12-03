@@ -165,6 +165,7 @@ export function mockCards(now: number): BoardCard[] {
     loc('loja/web', { n: 14, ref: 'L-14', title: 'Rascunho do guia de componentes', type: 'Local', sourceState: 'Em revisão', sourceStatus: 'review', pinned: true, checklist: { done: 1, total: 3 }, repoFolder: 'loja/web', repoFolderSource: 'manual', hours: 18 }),
     loc('Pessoal', { n: 11, ref: 'L-11', title: 'Curso de testes de carga', type: 'Local', sourceState: 'A fazer', sourceStatus: 'todo', local: local(null, 'Depois', now), analysis: { status: 'pending', reason: 'a Iris está fora do ar' }, inboxCount: 1, hours: 300 }),
     loc('loja/api', { n: 7, ref: 'L-7', title: 'Script para popular o banco de testes', type: 'Local', sourceState: 'Concluído', sourceStatus: 'done', createdByClaude: true, hiddenUnlessFiltered: true, repoFolder: 'loja/api', repoFolderSource: 'agent', hours: 90 }),
+    loc('loja/web', { n: 4, ref: 'L-4', title: 'Comparar provedores de e-mail', type: 'Local', sourceState: 'Concluído', sourceStatus: 'done', hours: 600 }),
     loc('loja/web', { n: 15, ref: 'L-15', title: 'Conferir o contraste das cores novas', type: 'Local', sourceState: 'Em validação', sourceStatus: 'validation', createdByClaude: true, local: local('done', null, now), repoFolder: 'loja/web', repoFolderSource: 'agent', hours: 5 }),
   ];
 }
