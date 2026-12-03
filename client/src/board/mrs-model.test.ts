@@ -274,6 +274,13 @@ describe('grupos', () => {
     const openToo = buildEntries(list, (m) => (m.status === 'open' ? { text: 'Falta aprovar', color: 'red', pending: true } : deployStatus(m)));
     expect(attentionCount(openToo)).toBe(2);
   });
+
+  it('com `attention`, o selo conta só o que pede uma ação', () => {
+    const act = buildEntries(list, (m) => (m.status === 'open' ? { text: 'Falta aprovar', color: 'red', pending: true, attention: true } : null));
+    expect(attentionCount(act)).toBe(1);
+    const idle = buildEntries(list, (m) => (m.status === 'open' ? { text: 'Aguardando pipeline', color: 'blue', pending: true, attention: false } : null));
+    expect(attentionCount(idle)).toBe(0);
+  });
 });
 
 describe('revisores e estado do merge', () => {

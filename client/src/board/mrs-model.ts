@@ -331,9 +331,12 @@ export function buildMrGroups(shown: readonly MrEntry[], candidates: readonly Mr
 
 // ---------------------------------------------------------------- resumo e selo
 
-/** Quantos MRs pedem atenção por causa de um plugin (status com `pending: true`): o número do selo da aba. */
+/**
+ * Quantos MRs pedem atenção por causa de um plugin: o número do selo da aba. Vale o `attention` do status do plugin e,
+ * quando ele não diz, o `pending`.
+ */
 export function attentionCount(entries: readonly MrEntry[]): number {
-  return entries.filter((e) => e.plugin?.pending).length;
+  return entries.filter((e) => e.plugin && (e.plugin.attention ?? e.plugin.pending)).length;
 }
 
 // ---------------------------------------------------------------- revisores e merge

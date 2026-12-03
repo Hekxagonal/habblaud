@@ -194,6 +194,11 @@ export interface PluginMrStatus {
   color: BoardColor;
   /** true = ainda conta como pendente (não vai para "finalizados"). */
   pending: boolean;
+  /**
+   * true = pede uma ação minha agora (entra no selo da aba de MRs); false = pendente, mas só esperando. Sem ele, vale
+   * o `pending`.
+   */
+  attention?: boolean;
   /** Ordem dentro dos pendentes (menor primeiro). */
   order?: number;
 }
