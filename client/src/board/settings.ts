@@ -50,7 +50,6 @@ import {
   selectedIds,
   setStatusRow,
   statusKey,
-  statusMapDirty,
   statusMapPayload,
   unmappedRows,
   type IntervalDraft,
@@ -166,6 +165,8 @@ export class SettingsTab implements BoardTab {
   // Os rascunhos (null = igual ao servidor).
   private syncDraft: { autoSync: boolean; intervals: Record<string, IntervalDraft> } | null = null;
   private statusDraft: StatusDraft[] | null = null;
+  /** A última edição do mapa: a resposta de uma anterior não apaga a mais nova. */
+  private statusSeq = 0;
   private optionsDraft: LocalStatusOption[] | null = null;
   private rulesDraft: RepoRule[] | null = null;
   /** O estado novo que está sendo digitado no mapa de status. */
@@ -507,12 +508,22 @@ export class SettingsTab implements BoardTab {
 
   private buildStatus(d: BoardSettingsResponse, canWrite: boolean): Built[] {
     const rows: readonly StatusDraft[] = this.statusDraft ?? d.statusRows;
+    // Salva na hora: a lista é longa e um "Salvar" no fim dela ficava fora da tela, com a escolha parecendo salva.
     const edit = (next: StatusDraft[]) => {
       this.statusDraft = next;
-      this.bump('status');
+      const seq = ++this.statusSeq;
+      const drop = () => {
+        if (seq === this.statusSeq) this.statusDraft = null;
+      };
+      void this.save('status', { statusMap: statusMapPayload(next) }, drop, tr('Mapa de status salvo. As colunas dos cards já foram refeitas.')).then((ok) => {
+        if (ok) return;
+        drop();
+        this.bump('status');
+      });
     };
     const out: Built[] = [heading(tr('Mapa de status'))];
     out.push(para(tr('Cada estado que vem da fonte cai em uma coluna do quadro. Estado sem coluna fica em "A fazer", com um aviso no card.')));
+    if (canWrite) out.push(para(tr('A escolha é salva na hora.')));
     const missing = unmappedRows(rows);
     if (missing.length) out.push(notice('warn', missing.length === 1 ? tr('1 estado em uso ainda não tem coluna.') : tr('{0} estados em uso ainda não têm coluna.', [missing.length])));
 
@@ -591,20 +602,6 @@ export class SettingsTab implements BoardTab {
       addBtn.dataset.focus = 'status-add';
       out.push(h('h3', { class: 'bd-cfg__sub', text: tr('Adicionar um estado') }), h('div', { class: 'bd-cfg-row bd-cfg-row--add' }, src, input, col, addBtn));
       if (this.addError) out.push(h('p', { class: 'bd-cfg__problem', role: 'alert', text: this.addError }));
-      out.push(
-        this.saveBar(
-          'status',
-          () => ({ dirty: !!this.statusDraft && statusMapDirty(this.statusDraft, d.statusRows), problem: null }),
-          () => {
-            if (this.statusDraft) void this.save('status', { statusMap: statusMapPayload(this.statusDraft) }, () => (this.statusDraft = null), tr('Mapa de status salvo. As colunas dos cards já foram refeitas.'));
-          },
-          () => {
-            this.statusDraft = null;
-            this.addError = null;
-            this.bump('status');
-          },
-        ).el,
-      );
     }
     return out;
   }

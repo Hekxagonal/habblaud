@@ -1,5 +1,6 @@
 // Fork (Board): traduções dos textos de client/src/board/ (settings), num arquivo próprio. Chave = o texto em PT passado ao tr().
 export const BOARD_SETTINGS_EN: Readonly<Record<string, string>> = {
+  "A escolha é salva na hora.": "Your choice is saved right away.",
   // client/src/board/settings.ts
   "Vermelho": "Red",
   "Laranja": "Orange",
@@ -151,6 +152,7 @@ export const BOARD_SETTINGS_EN: Readonly<Record<string, string>> = {
 };
 
 export const BOARD_SETTINGS_ES: Readonly<Record<string, string>> = {
+  "A escolha é salva na hora.": "La elección se guarda al momento.",
   // client/src/board/settings.ts
   "Vermelho": "Rojo",
   "Laranja": "Naranja",
@@ -302,6 +304,7 @@ export const BOARD_SETTINGS_ES: Readonly<Record<string, string>> = {
 };
 
 export const BOARD_SETTINGS_FR: Readonly<Record<string, string>> = {
+  "A escolha é salva na hora.": "Le choix est enregistré immédiatement.",
   // client/src/board/settings.ts
   "Vermelho": "Rouge",
   "Laranja": "Orange",

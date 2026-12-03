@@ -91,17 +91,24 @@ export function activeFilterCount(f: BoardFilters): number {
   return (f.q.trim() ? 1 : 0) + dialogFilterCount(f);
 }
 
+/** Colunas em que ainda há trabalho por fazer no card. */
+const OPEN_WORK: ReadonlySet<string> = new Set(['todo', 'doing', 'review']);
+
 /**
  * O que a tela deixa de fora antes de qualquer filtro: o card local cujo selo foi limpo (só aparece com algum filtro
- * ligado) e, com o modo ligado e sem busca, o card do Azure cuja história está no quadro.
+ * ligado) e, com o modo ligado e sem busca, o card do Azure cuja história está no quadro. Trabalho por fazer dentro de
+ * uma história já concluída continua na coluna dele: lá no "Concluído" ninguém o veria.
  */
 export function viewHider(cards: readonly BoardCard[], f: BoardFilters): (card: BoardCard) => boolean {
   const filtering = activeFilterCount(f) > 0;
   const searching = f.q.trim() !== '';
-  const onBoard = new Set(cards.map((c) => c.id));
-  return (c) =>
-    (c.hiddenUnlessFiltered && !filtering) ||
-    (f.hideUnderStory && !searching && c.source === 'azure' && !!c.parent && isStoryType(c.parent.type) && onBoard.has(c.parent.id));
+  const onBoard = new Map(cards.map((c) => [c.id, c]));
+  const underStory = (c: BoardCard): boolean => {
+    if (c.source !== 'azure' || !c.parent || !isStoryType(c.parent.type)) return false;
+    const story = onBoard.get(c.parent.id);
+    return !!story && !(story.sourceStatus === 'done' && OPEN_WORK.has(c.sourceStatus));
+  };
+  return (c) => (c.hiddenUnlessFiltered && !filtering) || (f.hideUnderStory && !searching && underStory(c));
 }
 
 /** Quantos cards a tela mostraria sem filtro nenhum (o "de N" do contador). */
@@ -147,6 +154,11 @@ export function compareCards(a: BoardCard, b: BoardCard): number {
   const pb = b.priority ?? Number.POSITIVE_INFINITY;
   if (pa !== pb) return pa - pb;
   return b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** Na coluna dos concluídos a prioridade já não importa: depois do grupo do topo, o mais recente primeiro. */
+export function compareDone(a: BoardCard, b: BoardCard): number {
+  return topRank(a) - topRank(b) || b.updatedAt.localeCompare(a.updatedAt);
 }
 
 export interface BoardColumn {
@@ -202,7 +214,7 @@ export function buildColumns(cards: readonly BoardCard[], group: GroupBy, option
 
   const byKey = new Map(columns.map((col) => [col.key, col]));
   for (const card of cards) byKey.get(keyOf(card))?.cards.push(card);
-  for (const col of columns) col.cards.sort(compareCards);
+  for (const col of columns) col.cards.sort(group === 'source' && col.key === 'done' ? compareDone : compareCards);
   return columns;
 }
 

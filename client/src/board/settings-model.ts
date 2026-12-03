@@ -52,16 +52,6 @@ export function statusMapPayload(rows: readonly StatusDraft[]): NonNullable<Boar
   return rows.filter((r) => r.sourceStatus !== null).map((r) => ({ source: r.source, sourceState: r.sourceState, sourceStatus: r.sourceStatus }));
 }
 
-/** O rascunho muda alguma coisa em relação ao que o servidor tem. */
-export function statusMapDirty(rows: readonly StatusDraft[], saved: readonly StatusRow[]): boolean {
-  const norm = (list: readonly StatusRow[]) =>
-    list
-      .filter((r) => r.sourceStatus !== null)
-      .map((r) => `${statusKey(r)}=${r.sourceStatus}`)
-      .sort();
-  return !sameJson(norm(rows), norm(saved));
-}
-
 /** Estados que aparecem em cards e ainda não têm coluna (os cards ficam em "A fazer"). */
 export function unmappedRows(rows: readonly StatusRow[]): StatusRow[] {
   return rows.filter((r) => r.sourceStatus === null && r.cardCount > 0);

@@ -240,3 +240,21 @@ describe('os cards do mock', () => {
     expect(new Set(cards.map((c) => c.sourceStatus)).size).toBe(5);
   });
 });
+
+describe('histórias concluídas', () => {
+  const story = card({ id: 'ado:50', type: 'User Story', sourceState: 'Closed', sourceStatus: 'done' });
+  const parent = { id: 'ado:50', ref: 'US#50', title: 'História', type: 'User Story', url: '' } as BoardCard['parent'];
+
+  it('não escondem trabalho por fazer, só o que já passou', () => {
+    const open = card({ id: 'ado:51', sourceStatus: 'todo', parent });
+    const validated = card({ id: 'ado:52', sourceStatus: 'validation', parent });
+    expect(filterCards([story, open, validated], defaultFilters()).map((c) => c.id)).toEqual(['ado:50', 'ado:51']);
+  });
+
+  it('na coluna dos concluídos, o mais recente vem antes da prioridade', () => {
+    const old = card({ id: 'a', sourceStatus: 'done', priority: 1, updatedAt: '2026-09-01T00:00:00.000Z' });
+    const recent = card({ id: 'b', sourceStatus: 'done', priority: 3, updatedAt: '2026-12-01T00:00:00.000Z' });
+    const done = buildColumns([old, recent], 'source', [], 14).find((c) => c.key === 'done');
+    expect(done?.cards.map((c) => c.id)).toEqual(['b', 'a']);
+  });
+});
