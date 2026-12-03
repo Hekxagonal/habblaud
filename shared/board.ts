@@ -362,9 +362,17 @@ export interface SyncStatusResponse {
 export interface SyncRequest {
   sources?: SyncSourceId[];
 }
-export interface SyncResult {
+export interface SyncSourceResult {
   ok: boolean;
-  results: { id: SyncSourceId; ok: boolean; error?: string; note?: string; count?: number }[];
+  error?: string;
+  note?: string;
+  timedOut?: boolean;
+}
+/** A resposta do POST /api/board/sync (o servidor acrescenta os detalhes de cada fonte: server/board/sync-service.ts). */
+export interface SyncResult {
+  /** Todas as fontes pedidas deram certo. */
+  ok: boolean;
+  sources: Partial<Record<SyncSourceId, SyncSourceResult>>;
 }
 
 export interface StatusRow {

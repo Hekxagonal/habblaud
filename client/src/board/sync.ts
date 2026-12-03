@@ -5,6 +5,7 @@
 import { tr } from '../../../shared/i18n';
 import type { SyncSourceId, SyncSourceState } from '../../../shared/board';
 import { h, KeyedList, setAttr, setHidden, setText, setTitle, setVariant } from '../ui/dom';
+import { failedSources } from './api';
 import { BOARD_ICONS } from './sprites';
 import type { BoardDeps } from './types';
 import { button, openPanel, setButtonLabel, untilText, whenText, type PanelHandle } from './ui';
@@ -147,7 +148,7 @@ export class SyncControls {
     try {
       const result = await store.sync(sources);
       const labelOf = (id: SyncSourceId) => store.syncStatus?.sources.find((s) => s.id === id)?.label ?? id;
-      const failed = result.results.filter((r) => !r.ok);
+      const failed = failedSources(result);
       if (failed.length) this.deps.toast('warn', tr('Sincronizado com falhas em: {0}', [failed.map((r) => labelOf(r.id)).join(', ')]));
       else this.deps.toast('success', sources?.length === 1 ? tr('{0}: sincronizado', [labelOf(sources[0])]) : tr('Quadro sincronizado'));
     } catch (err) {

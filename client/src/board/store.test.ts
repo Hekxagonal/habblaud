@@ -181,7 +181,7 @@ describe('BoardStore', () => {
     expect(store.syncing).toBe(true);
     await vi.advanceTimersByTimeAsync(10);
     const result = await running;
-    expect(result.results.map((r) => r.id)).toEqual(['azure']);
+    expect(Object.keys(result.sources)).toEqual(['azure']);
     await flush();
     expect(store.syncing).toBe(false);
     expect(calls.sync).toBe(1);

@@ -13,6 +13,7 @@ import './mrs.css';
 import { tr } from '../../../shared/i18n';
 import { h, KeyedList, setAttr, setHidden, setText } from '../ui/dom';
 import { ICONS } from '../ui/icons';
+import { failedSources } from './api';
 import { pixelFontSafe } from './labels';
 import { MrCardView } from './mrs-card';
 import { MrDetail } from './mrs-detail';
@@ -419,7 +420,7 @@ export class MrsTab implements BoardTab {
     if (store.syncing) return;
     try {
       const result = await store.sync(['mrs']);
-      const failed = result.results.find((r) => !r.ok);
+      const failed = failedSources(result)[0];
       if (failed) this.deps.toast('warn', tr('O sync dos MRs falhou: {0}', [failed.error ?? tr('erro desconhecido')]));
       else this.deps.toast('success', tr('MRs sincronizados'));
     } catch (err) {

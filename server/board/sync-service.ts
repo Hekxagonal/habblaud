@@ -12,7 +12,7 @@
 //   - Sync automático: cada fonte vence "o fim da última rodada boa + o intervalo dela", lido de `sync_runs`. Toda
 //     rodada passa por aqui e grava lá, então um sync manual também empurra o próximo automático das fontes que
 //     sincronizou (e só delas), sem relógio para reiniciar. Quem chama `due()` é o agendador (scheduler.ts).
-import type { SyncSourceId, SyncSourceState, SyncStatusResponse } from '../../shared/board';
+import type { SyncResult, SyncSourceId, SyncSourceState, SyncStatusResponse } from '../../shared/board';
 import { BoardError, isObj, type BoardCtx } from './ctx';
 import type { RepoRefreshSummary } from './repos-sync';
 import { CARDS_INTERVAL, getSyncInterval, isAutoSyncEnabled, type IntervalDef, type IntervalLimits } from './settings';
@@ -37,7 +37,7 @@ export interface RunnerOutcome {
 export type SourceSyncResult = RunnerOutcome & { timedOut?: boolean; durationMs: number };
 
 /** O resultado de um sync: é o que POST /api/board/sync responde, sem adaptação. */
-export interface SyncRunResult {
+export interface SyncRunResult extends SyncResult {
   /** Todas as fontes pedidas deram certo. */
   ok: boolean;
   /** Esperou por um sync que outro pedido começou. */

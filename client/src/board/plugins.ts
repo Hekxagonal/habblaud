@@ -9,7 +9,7 @@
 import { getLocale, tr } from '../../../shared/i18n';
 import type { BoardCard, BoardPluginInfo, ChildSummary, MergeRequestView } from '../../../shared/board';
 import { pluginSyncId, type BoardClientPlugin, type BoardClientPluginFactory, type PluginAction, type PluginClientContext, type PluginElementProps, type PluginField, type PluginHeaderContext, type PluginMrStatus, type PluginTag } from '../../../shared/board-plugin';
-import { pluginClientUrl } from './api';
+import { failedSources, pluginClientUrl } from './api';
 import { dayKey, formatMinutes } from './labels';
 import type { BoardStore } from './store';
 import { button as uiButton, pluginTag } from './ui';
@@ -208,7 +208,7 @@ export class BoardPluginHost {
       openCard: (cardId) => this.deps.openCard(cardId),
       sync: async (sourceId) => {
         const result = await store.sync([pluginSyncId(id, sourceId)]);
-        const failed = result.results.find((r) => !r.ok);
+        const failed = failedSources(result)[0];
         if (failed) throw new Error(failed.error ?? tr('falha ao sincronizar'));
       },
       refresh: () => {

@@ -139,7 +139,15 @@ const query = (params: Record<string, string | undefined>): string => {
   return s ? `?${s}` : '';
 };
 
-const isSyncResult = (data: unknown): boolean => Array.isArray((data as { results?: unknown } | null)?.results);
+const isSyncResult = (data: unknown): boolean => {
+  const sources = (data as { sources?: unknown } | null)?.sources;
+  return typeof sources === 'object' && sources !== null && !Array.isArray(sources);
+};
+
+/** As fontes que falharam num sync. */
+export function failedSources(result: SyncResult): { id: SyncSourceId; error?: string }[] {
+  return Object.entries(result.sources).flatMap(([id, r]) => (r && !r.ok ? [{ id: id as SyncSourceId, error: r.error }] : []));
+}
 
 /** As rotas de verdade. */
 export function httpApi(fetchImpl?: typeof fetch): BoardApi {

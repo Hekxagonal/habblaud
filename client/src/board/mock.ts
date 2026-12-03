@@ -466,20 +466,20 @@ export class MockApi implements BoardApi {
     this.changed();
     await wait(this.syncMs);
     const at = new Date(this.now()).toISOString();
-    const results: SyncResult['results'] = ids.map((id) => {
-      if (id === 'gitlab') return { id, ok: false, error: this.status.sources.find((s) => s.id === id)?.last?.error ?? 'falhou' };
-      return { id, ok: true, count: this.board.cards.filter((c) => c.source === id).length };
-    });
+    const results: SyncResult['sources'] = {};
+    for (const id of ids) {
+      results[id] = id === 'gitlab' ? { ok: false, error: this.status.sources.find((s) => s.id === id)?.last?.error ?? 'falhou' } : { ok: true };
+    }
     this.status = {
       ...this.status,
       sources: this.status.sources.map((s) => {
-        const r = results.find((x) => x.id === s.id);
+        const r = results[s.id];
         return r ? { ...s, last: { startedAt: at, finishedAt: at, ok: r.ok, error: r.ok ? null : (r.error ?? null) }, lastOkAt: r.ok ? at : s.lastOkAt } : s;
       }),
     };
     this.syncing = [];
     this.bump();
-    return { ok: results.every((r) => r.ok), results };
+    return { ok: Object.values(results).every((r) => r?.ok), sources: results };
   }
 
   private baseSettings(): BoardSettingsResponse {
