@@ -37,6 +37,9 @@ O que aparece no escritório:
   three e o three-vrm só carregam quando o modal abre (um pedaço separado do bundle). O código 3D da Iris está copiado,
   sem mudar a lógica, em `client/src/iris/avatar3d/vendor/` (de `assistent-iris/src/renderer/avatar/` e
   `renderer/common/modelStage.ts`); o resto em `client/src/iris/avatar3d/`.
+- **Analisar card com a Iris:** nos detalhes de um card do quadro, o botão na faixa de cima manda à sessão de trabalho
+  dela (`POST /api/iris/messages`) o mesmo pedido de investigação que se faria no chat; a análise chega no chat dela.
+  Só aparece com a Iris ligada. Código em `client/src/iris/analyze-card.ts`.
 - **Quadros de cards:** com a Iris ligada (e fora da Visita), cada escritório ganha um quadro negro de pé
   (`blackboard_stand`) num espaço vazio, perto da parede de cima e longe da porta, e a recepção ganha outro. O quadro
   só existe com a Iris ou com o quadro de cards do Habblaud: sem os dois as salas ficam como no original. Cada card

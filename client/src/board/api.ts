@@ -64,7 +64,7 @@ export interface BoardApi {
   patchItem(id: string, patch: ItemLocalUpdate): Promise<void>;
   /** GET /items/:id/source[?refresh=1] */
   itemSource(id: string, refresh?: boolean): Promise<ItemSourceResponse>;
-  /** POST /items/:id/notes/request (o botão "Analisar com a Iris"). */
+  /** POST /items/:id/notes/request (o botão "Analisar Notas com a Iris"). */
   requestAnalysis(id: string): Promise<CardNotes>;
   /** GET /local-cards[?project=&all=1] */
   localCards(opts?: { project?: string; all?: boolean }): Promise<LocalCardInfo[]>;

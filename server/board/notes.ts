@@ -138,7 +138,7 @@ const runningNow = (ctx: BoardCtx, a: CardAnalysis | null | undefined): boolean 
   a?.status === 'running' && ctx.now().getTime() - Date.parse(a.since ?? '') < RUNNING_STALE_MS;
 
 /**
- * POST /items/:id/notes/request — o botão "Analisar com a Iris": marca a análise como "requested". 409 se ela já está
+ * POST /items/:id/notes/request — o botão "Analisar Notas com a Iris": marca a análise como "requested". 409 se ela já está
  * analisando; 400 se não há nada para analisar.
  */
 export function requestAnalysis(ctx: BoardCtx, itemId: string): CardNotes {

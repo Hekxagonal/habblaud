@@ -10,6 +10,9 @@
 import { tr } from '../../../shared/i18n';
 import { NOTE_MAX, SOURCE_STATUSES, type BoardCard, type ChildSummary, type ItemDetails, type ItemSourceResponse, type NoteEntry, type SourceComment, type SourceLink, type SourceStatus } from '../../../shared/board';
 import type { PluginField } from '../../../shared/board-plugin';
+import { askCardAnalysis } from '../iris/analyze-card'; // Fork (Iris)
+import { irisIconSvg } from '../iris/icon'; // Fork (Iris)
+import { chatBlocked } from '../iris/model'; // Fork (Iris)
 import { h } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { agentLabel, AGENT_COLOR, displaySourceState, isStoryType, notesState, pixelFontSafe, PRIORITY_COLOR, repoSourceLabel, roleFilterLabel, sourceLabel, statusLabel } from './labels';
@@ -107,6 +110,8 @@ export class CardModal {
   // Estado da tela (volta ao padrão a cada card aberto).
   private showHiddenKids = false;
   private editingNote = false;
+  /** Fork (Iris): a análise deste card já foi pedida (um segundo clique pagaria outra investigação). */
+  private analysisAsked = false;
   /** Quem recebe o foco depois do próximo redesenho (o `data-focus` dele): o editor da nota ao abrir, o botão ao fechar. */
   private pendingFocus: string | null = null;
   /** O campo da nota e os botões dele: ficam os mesmos entre os redesenhos, para não perder o que foi digitado. */
@@ -178,6 +183,7 @@ export class CardModal {
     this.hiddenCard = null;
     this.showHiddenKids = false;
     this.editingNote = false;
+    this.analysisAsked = false;
     this.pendingFocus = null;
     this.note = null;
     this.title = null;
@@ -321,7 +327,10 @@ export class CardModal {
     const busy = [...this.busy].sort();
 
     this.sheet.el.className = `bd-cm__sheet bd-paper bd-paper--${paperKindOf(card)} bd-src--${card.source}`;
-    this.sheet.draw([card, pluginTags, board?.localStatusOptions, minute], () => this.buildSheet(card, pluginTags, now));
+    // Fork (Iris): o botão "Analisar card com a Iris" só existe com a Iris ligada e na página do próprio computador.
+    const irisInfo = this.deps.ui.store.snapshot?.iris;
+    const iris = irisInfo && canWrite ? { blocked: chatBlocked(irisInfo, { mock: this.deps.ui.store.mock, replaying: false }), asked: this.analysisAsked, busy: this.busy.has('analyze-card') } : null;
+    this.sheet.draw([card, pluginTags, board?.localStatusOptions, minute, iris], () => this.buildSheet(card, pluginTags, now, iris));
     this.alerts.draw([card.id, card.type, card.children.length, card.sourceState, card.sourceStatusMapped, card.source, details?.data?.missingSince, isHidden, canWrite, busy], () => this.buildAlerts(card, details?.data ?? null, isHidden, canWrite));
     this.text.draw([card.id, card.source, details?.data?.sections, !!details?.loading && !details.data, details?.error, base], () => this.buildText(card, details, base));
     const kidTags = card.children.map((c) => this.deps.plugins.childTags(c, header));
@@ -340,7 +349,7 @@ export class CardModal {
 
   // ---------------------------------------------------------------- cabeçalho (a folha do card)
 
-  private buildSheet(card: BoardCard, pluginTags: ReturnType<BoardDeps['plugins']['cardTags']>, now: number): Built[] {
+  private buildSheet(card: BoardCard, pluginTags: ReturnType<BoardDeps['plugins']['cardTags']>, now: number, iris: { blocked: string | null; asked: boolean; busy: boolean } | null): Built[] {
     const source = sourceLabel(card.source);
     const icon = h('span', { class: 'bd-cm__origin-icon', attrs: { 'aria-hidden': 'true' } });
     icon.innerHTML = sourceIcon(card.source);
@@ -352,7 +361,7 @@ export class CardModal {
       linkIcon.innerHTML = BOARD_ICONS.link;
       open = h('a', { class: 'bd-cm__open', attrs: { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-focus': 'open-source' } }, linkIcon, h('span', { text: tr('Abrir no {0}', [source]) }));
     }
-    const strip = h('div', { class: 'bd-card__strip bd-cm__strip' }, origin, open);
+    const strip = h('div', { class: 'bd-card__strip bd-cm__strip' }, origin, iris ? this.analyzeCardButton(card, iris) : null, open);
 
     const sub = [card.type, card.iteration].filter(Boolean).join(' · ');
     const line = h('div', { class: 'bd-cm__line' }, h('span', { class: 'bd-card__ref', text: card.ref }), sub ? h('span', { class: 'bd-cm__type', text: sub }) : null, h('span', { class: 'bd-cm__when', text: tr('Atualizado {0}', [whenText(card.updatedAt, now)]) }));
@@ -378,6 +387,36 @@ export class CardModal {
       for (const t of card.tags) labels.append(h('span', { class: 'bd-label', text: t }));
     }
     return [strip, h('div', { class: 'bd-cm__sheet-body' }, line, status, labels)];
+  }
+
+  /** Fork (Iris): pede à Iris, no chat dela, a investigação do card. */
+  private analyzeCardButton(card: BoardCard, iris: { blocked: string | null; asked: boolean; busy: boolean }): HTMLElement {
+    const icon = h('span', { attrs: { 'aria-hidden': 'true' } });
+    icon.innerHTML = irisIconSvg();
+    const ask = h(
+      'button',
+      {
+        class: 'bd-cm__open bd-cm__analyze',
+        type: 'button',
+        title: iris.blocked ?? (iris.asked ? tr('A resposta chega no chat da Iris.') : tr('A Iris investiga o card no repositório dele e responde no chat')),
+        attrs: { 'data-focus': 'analyze-card' },
+        on: {
+          click: () =>
+            void this.run(
+              'analyze-card',
+              async () => {
+                await askCardAnalysis(card);
+                if (this.id === card.id) this.analysisAsked = true;
+              },
+              tr('Análise do card pedida. A resposta chega no chat da Iris.'),
+            ),
+        },
+      },
+      icon,
+      h('span', { text: iris.asked ? tr('Análise pedida à Iris') : tr('Analisar card com a Iris') }),
+    );
+    ask.disabled = !!iris.blocked || iris.asked || iris.busy;
+    return ask;
   }
 
   // ---------------------------------------------------------------- avisos
@@ -766,6 +805,28 @@ export class CardModal {
     const state = notesState(card.inboxCount, card.analysis, now);
     out.push(heading(tr('Anotações'), state ? tag({ text: state.label, color: state.color, dashed: true, icon: BOARD_ICONS.note, class: `bd-tag--notes${state.busy ? ' is-busy' : ''}` }) : null));
 
+    // --- pedir à Iris para juntar as anotações
+    if (canWrite) {
+      const block = analyzeBlock(card, card.analysis, now);
+      const why = block === 'running' ? tr('A Iris já está analisando este card.') : block === 'requested' ? tr('A análise já foi pedida.') : block === 'nothing' ? tr('Não há anotação nem nota para analisar.') : '';
+      const ask = button(
+        tr('Analisar Notas com a Iris'),
+        () =>
+          void this.run(
+            'analyze',
+            async () => {
+              await this.deps.api.requestAnalysis(card.id);
+              await this.deps.store.refresh();
+            },
+            tr('Análise pedida à Iris.'),
+          ),
+        { small: true, primary: true, title: why || tr('Pede à Iris para juntar as anotações na nota do card') },
+      );
+      ask.dataset.focus = 'analyze';
+      ask.disabled = !!block || this.busy.has('analyze');
+      out.push(h('div', { class: 'bd-cm__actions' }, ask, why ? h('span', { class: 'bd-cm__hint', text: why }) : null));
+    }
+
     // --- a nota do card (o que a Iris juntou, ou o que foi escrito à mão)
     if (this.editingNote && canWrite) out.push(this.noteEditor(card));
     else {
@@ -819,26 +880,6 @@ export class CardModal {
       out.push(list);
     } else if (card.inboxCount > 0 && !details) out.push(h('p', { class: 'bd-cm__muted', role: 'status', text: tr('Carregando as anotações…') }));
 
-    if (canWrite) {
-      const block = analyzeBlock(card, analysis, now);
-      const why = block === 'running' ? tr('A Iris já está analisando este card.') : block === 'requested' ? tr('A análise já foi pedida.') : block === 'nothing' ? tr('Não há anotação nem nota para analisar.') : '';
-      const ask = button(
-        tr('Analisar com a Iris'),
-        () =>
-          void this.run(
-            'analyze',
-            async () => {
-              await this.deps.api.requestAnalysis(card.id);
-              await this.deps.store.refresh();
-            },
-            tr('Análise pedida à Iris.'),
-          ),
-        { small: true, primary: true, title: why || tr('Pede à Iris para juntar as anotações na nota do card') },
-      );
-      ask.dataset.focus = 'analyze';
-      ask.disabled = !!block || this.busy.has('analyze');
-      out.push(h('div', { class: 'bd-cm__actions' }, ask, why ? h('span', { class: 'bd-cm__hint', text: why }) : null));
-    }
     return out;
   }
 

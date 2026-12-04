@@ -125,7 +125,7 @@ ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede
 | Iris | `POST /api/board/items/:id/notes/inbox` | Uma anotação nova (`NoteEntry`) |
 | Iris | `PUT /api/board/items/:id/notes/analysis` | Estado da análise |
 | Iris | `POST /api/board/items/:id/notes/result` | A nota consolidada e as anotações consumidas |
-| página | `POST /api/board/items/:id/notes/request` | O botão "Analisar com a Iris" |
+| página | `POST /api/board/items/:id/notes/request` | O botão "Analisar Notas com a Iris" |
 | Iris | `GET /api/board/notes/queue` | Cards esperando análise |
 | todos | `GET /api/board/cards/find?ref=<ref, URL ou id>[&refresh=1]` | O card e os detalhes da fonte, para os agentes |
 | todos | `GET /api/board/local-cards[?project=&all=1]` | Cards locais |

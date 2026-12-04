@@ -92,7 +92,7 @@ export function linkBase(card: Pick<BoardCard, 'url'>): string | undefined {
 export type AnalyzeBlock = 'running' | 'requested' | 'nothing' | null;
 
 /**
- * Por que o botão "Analisar com a Iris" fica desligado: a Iris já está analisando (se não parou no meio), já foi
+ * Por que o botão "Analisar Notas com a Iris" fica desligado: a Iris já está analisando (se não parou no meio), já foi
  * pedido, ou não há o que analisar (nem anotação esperando, nem nota). null = pode pedir.
  */
 export function analyzeBlock(card: Pick<BoardCard, 'inboxCount' | 'note'>, analysis: CardAnalysis | null | undefined, now: number): AnalyzeBlock {

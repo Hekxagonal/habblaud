@@ -15,6 +15,12 @@ export const IRIS_ES: Readonly<Record<string, string>> = {
   "A Iris não está conectada ao escritório agora.": "Iris no está conectada a la oficina ahora.",
   "Só dá para conversar com a Iris pelo próprio computador.": "Solo se puede conversar con Iris desde este ordenador.",
 
+  // client/src/board/modal.ts (Analisar card com a Iris)
+  "A resposta chega no chat da Iris.": "La respuesta llega en el chat de Iris.",
+  "A Iris investiga o card no repositório dele e responde no chat": "Iris investiga la tarjeta en su repositorio y responde en el chat",
+  "Análise do card pedida. A resposta chega no chat da Iris.": "Análisis de la tarjeta solicitado. La respuesta llega en el chat de Iris.",
+  "Analisar card com a Iris": "Analizar tarjeta con Iris",
+
   // client/src/ui/index.ts (link ?session=)
   "A sessão não está no escritório nem no histórico recente.": "La sesión no está en la oficina ni en el historial reciente.",
 

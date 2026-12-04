@@ -148,7 +148,7 @@ describe('anotações do card', () => {
     for (const body of bad) expect(thrown(() => postAnalysisResult(ctx, 'ado:1', body)), JSON.stringify(body)?.slice(0, 80)).toMatchObject({ status: 400, extra: { ok: false } });
   });
 
-  it('o botão "Analisar com a Iris": 400 sem nada para analisar, 409 com a Iris analisando', () => {
+  it('o botão "Analisar Notas com a Iris": 400 sem nada para analisar, 409 com a Iris analisando', () => {
     const ctx = newCtx();
     expect(thrown(() => requestAnalysis(ctx, 'ado:1'))).toMatchObject({
       status: 400,

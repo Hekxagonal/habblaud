@@ -172,6 +172,25 @@
   height: 10px;
 }
 
+.ui-root .bd-cm__analyze {
+  border: 0;
+  cursor: pointer;
+}
+
+.ui-root .bd-cm__analyze:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.ui-root .bd-cm__analyze:disabled:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.bd-cm__analyze svg {
+  width: 14px;
+  height: 14px;
+}
+
 .bd-cm__sheet-body {
   display: flex;
   flex-direction: column;
