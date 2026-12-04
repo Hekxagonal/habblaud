@@ -6,7 +6,7 @@ import { tr } from '../../../../shared/i18n';
 import { h, setAttr, setHidden, setText, setTitle, setVariant } from '../../ui/dom';
 import { taskChipText, taskChipTitle, taskStatusLabel } from '../model';
 // Fork (Board): com o quadro de cards nesta página, o card da tarefa abre aqui mesmo (client/src/board/world-bus.ts).
-import { boardOffice } from '../../board/world-bus';
+import { boardOffice, type OfficeCardView } from '../../board/world-bus';
 import './iris.css';
 
 /** Selo compacto: "L-62" com a cor do estado da tarefa. */
@@ -36,7 +36,10 @@ export function syncIrisChip(host: Element | null, task: IrisTask | undefined, b
   updateIrisChip(chip, task);
 }
 
-/** Caixa da gaveta do agente: selo e estado, card (com link), tarefa e a última nota. */
+/**
+ * Caixa da gaveta do agente: selo e estado, card (com link), tarefa e a última nota.
+ * Fork (Board): com o quadro nesta página, no lugar disso vai o card em papel do quadro (board/office-card.ts).
+ */
 export class IrisTaskBox {
   readonly el: HTMLElement;
   private readonly chip: HTMLElement;
@@ -47,6 +50,7 @@ export class IrisTaskBox {
   private readonly note: HTMLElement;
   /** Fork (Board): o card à mostra (o clique abre os detalhes dele no quadro desta página). */
   private cardId: string | null = null;
+  private paper: OfficeCardView | null = null;
 
   constructor() {
     this.chip = createIrisChip();
@@ -74,6 +78,13 @@ export class IrisTaskBox {
   render(task: IrisTask | undefined): void {
     setHidden(this.el, !task);
     if (!task) return;
+    if (task.card && !this.paper) {
+      this.paper = boardOffice.createCard();
+      if (this.paper) this.el.append(this.paper.el);
+    }
+    const onPaper = !!task.card && boardOffice.available() && !!this.paper?.render(task.card.id);
+    this.el.classList.toggle('has-paper', onPaper);
+    if (onPaper) return;
     updateIrisChip(this.chip, task);
     setText(this.status, taskStatusLabel(task.status));
     setVariant(this.status, 'is-', task.status);

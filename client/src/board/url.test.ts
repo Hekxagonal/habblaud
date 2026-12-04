@@ -46,8 +46,8 @@ describe('parseBoardUrl', () => {
     expect(parseBoardUrl('?board=p.demo.resumo').tab).toBe('p.demo.resumo');
   });
 
-  it('?card= e ?mr= abrem a tela mesmo sem ?board=', () => {
-    expect(parseBoardUrl('?card=ado:42')).toMatchObject({ tab: TAB_BOARD, card: 'ado:42' });
+  it('sem ?board=, ?card= abre só o card e ?mr= abre a tela', () => {
+    expect(parseBoardUrl('?card=ado:42')).toMatchObject({ tab: null, card: 'ado:42' });
     expect(parseBoardUrl('?mr=azure:acme:9')).toMatchObject({ tab: TAB_MRS, mr: 'azure:acme:9' });
   });
 
@@ -138,6 +138,22 @@ describe('BoardUrl', () => {
     // Os filtros ficam na memória para a próxima vez que a tela abrir.
     expect(url.filters.q).toBe('frete');
     expect(changes).toBe(5);
+  });
+
+  it('com a tela fechada, um card abre sozinho; o Voltar e fechar o card voltam ao escritório', () => {
+    const host = fakeHost('?mock=1');
+    const url = new BoardUrl(host);
+    url.setFilters({ q: 'frete' });
+    url.update({ card: 'ado:7' });
+    expect(host.search()).toBe('?mock=1&card=ado%3A7');
+    expect(host.writes.at(-1)?.push).toBe(true);
+    expect(url.state).toMatchObject({ tab: null, card: 'ado:7' });
+    host.back();
+    expect(url.state).toMatchObject({ tab: null, card: null });
+    expect(url.filters.q).toBe('frete');
+    url.update({ card: 'ado:7' });
+    url.update({ card: null });
+    expect(host.search()).toBe('?mock=1');
   });
 
   it('não grava nem avisa quando nada mudou', () => {

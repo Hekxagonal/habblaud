@@ -16,6 +16,13 @@ export type BoardTarget =
   /** O quadro da recepção: abre o quadro inteiro. */
   | { kind: 'lobby'; area: string; notes: readonly WorldNote[]; counts: Readonly<Record<SourceStatus, number>>; syncing: boolean };
 
+/** Um card do quadro desenhado fora da tela dele (board/office-card.ts). */
+export interface OfficeCardView {
+  readonly el: HTMLElement;
+  /** Desenha o card; false = ele ainda não foi lido ou não existe (nada a mostrar). */
+  render(id: string): boolean;
+}
+
 /** O que a tela do quadro oferece ao resto da página (board/world-ui.ts). */
 export interface BoardOfficeUi {
   /** O quadro existe nesta página (o snapshot tem `board`, ou é o ?mock=1). */
@@ -26,6 +33,7 @@ export interface BoardOfficeUi {
   /** `at`: o cursor, em px da janela. null = nada sob o cursor. */
   hover(target: BoardTarget | null, at: { x: number; y: number } | null): void;
   openCard(id: string): void;
+  createCard(): OfficeCardView;
   openBoard(): void;
   /** O endereço desta página com o card (ou só o quadro) aberto. */
   href(cardId: string | null): string;
@@ -94,6 +102,11 @@ export const boardOffice = {
     if (!u || !id) return false;
     u.openCard(id);
     return true;
+  },
+
+  /** Um card em papel para pôr num painel do escritório; null = não há quadro aqui. */
+  createCard(): OfficeCardView | null {
+    return here()?.createCard() ?? null;
   },
 
   /** Abre a tela do quadro nesta página. false = não há quadro aqui. */

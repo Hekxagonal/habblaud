@@ -98,7 +98,7 @@ export function paletteCss(): string {
   for (const c of BOARD_COLORS) out.push(rule(`.bd-paper .bd-tag--${c}`, TONES_PAPER[c]));
   for (const [kind, p] of Object.entries(PAPERS)) out.push(`.bd-paper--${kind}{--paper:${p.base};--ink:${p.ink};--ink-muted:${p.muted}}`);
   for (const [source, s] of Object.entries(STRIPS)) out.push(`.bd-src--${source}{--strip:${s.bg};--strip-edge:${s.edge};--strip-ink:${s.ink}}`);
-  out.push(`.bd-screen{--bd-outline:${OUTLINE};--bd-slate:${SLATE};--bd-chalk:${CHALK};--bd-plate-ink:${PLATE_INK};--bd-warn:${WARN}}`);
+  out.push(`.bd-screen,.bd-office{--bd-outline:${OUTLINE};--bd-slate:${SLATE};--bd-chalk:${CHALK};--bd-plate-ink:${PLATE_INK};--bd-warn:${WARN}}`);
   return out.join('\n');
 }
 

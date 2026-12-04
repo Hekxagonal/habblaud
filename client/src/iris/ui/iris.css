@@ -141,6 +141,18 @@
   display: none;
 }
 
+/* Fork (Board): o card em papel do quadro no lugar da caixa (badge.ts) */
+.iris-task.has-paper {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.iris-task.has-paper > :not(.bd-office),
+.iris-task:not(.has-paper) > .bd-office {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ ícone da Iris (o do app Android) */
 
 .iris-mark {

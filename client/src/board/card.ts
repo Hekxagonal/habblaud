@@ -53,7 +53,8 @@ export class CardView {
 
   constructor(
     private readonly deps: BoardDeps,
-    private readonly actions: CardActions,
+    /** null = só para ver e abrir (fora da tela do quadro): sem menu, filtros nem edição. */
+    private readonly actions: CardActions | null,
     private readonly meta: () => CardMeta,
   ) {}
 
@@ -86,14 +87,16 @@ export class CardView {
 
   private build(el: HTMLElement, card: BoardCard, meta: CardMeta, state: CardState, pluginTags: ReturnType<BoardDeps['plugins']['cardTags']>, childTags: ReturnType<BoardDeps['plugins']['childTags']>[]): void {
     const { deps, actions } = this;
-    const canWrite = deps.canWrite();
+    const canWrite = !!actions && deps.canWrite();
     const childless = isStoryType(card.type) && card.children.length === 0;
     el.className = `bd-card bd-paper bd-paper--${paperKindOf(card)} bd-src--${card.source}${childless ? ' is-warn' : ''}${card.pinned ? ' is-pinned' : ''}${card.local.claude ? ` is-agent-${card.local.claude}` : ''}`;
     const source = sourceLabel(card.source);
     const projectName = card.projectShort || card.project;
 
     // --- a faixa da fonte
-    const origin = h('button', { class: 'bd-card__origin', type: 'button', attrs: { 'data-focus': 'origin', 'aria-label': tr('Filtrar por {0} · {1}', [source, projectName]) }, on: { click: () => actions.filterByProject(card) } });
+    const origin = actions
+      ? h('button', { class: 'bd-card__origin', type: 'button', attrs: { 'data-focus': 'origin', 'aria-label': tr('Filtrar por {0} · {1}', [source, projectName]) }, on: { click: () => actions.filterByProject(card) } })
+      : h('span', { class: 'bd-card__origin' });
     const originIcon = h('span', { class: 'bd-card__origin-icon', attrs: { 'aria-hidden': 'true' } });
     originIcon.innerHTML = sourceIcon(card.source);
     origin.append(originIcon, h('span', { class: 'bd-card__origin-text', text: `${source} · ${projectName}` }));
@@ -103,11 +106,13 @@ export class CardView {
       link.innerHTML = BOARD_ICONS.link;
       tools.append(link);
     }
-    const menuBtn = iconBtn(BOARD_ICONS.more, tr('Ações de {0}', [card.ref]), () => this.openMenu(menuBtn, card), 'bd-card__tool');
-    menuBtn.dataset.focus = 'menu';
-    menuBtn.setAttribute('aria-haspopup', 'menu');
-    menuBtn.setAttribute('aria-expanded', 'false');
-    tools.append(menuBtn);
+    if (actions) {
+      const menuBtn = iconBtn(BOARD_ICONS.more, tr('Ações de {0}', [card.ref]), () => this.openMenu(menuBtn, card, actions), 'bd-card__tool');
+      menuBtn.dataset.focus = 'menu';
+      menuBtn.setAttribute('aria-haspopup', 'menu');
+      menuBtn.setAttribute('aria-expanded', 'false');
+      tools.append(menuBtn);
+    }
     const strip = h('header', { class: 'bd-card__strip' }, origin, tools);
 
     // --- ref, tipo e título
@@ -141,8 +146,8 @@ export class CardView {
     if (card.local.manual) {
       const color = meta.localStatusOptions.find((o) => o.label === card.local.manual)?.color;
       const opts = { text: card.local.manual, color, dashed: true, icon: BOARD_ICONS.pin, hint: tr('Status local (só aqui)') };
-      if (canWrite) {
-        const btn = tagButton(opts, () => openMenu(btn, this.statusEntries(card), { align: 'start', label: tr('Status local') }));
+      if (actions && canWrite) {
+        const btn = tagButton(opts, () => openMenu(btn, this.statusEntries(card, actions), { align: 'start', label: tr('Status local') }));
         btn.dataset.focus = 'manual';
         btn.setAttribute('aria-haspopup', 'menu');
         status.append(btn);
@@ -157,12 +162,15 @@ export class CardView {
     if (card.repoFolder) {
       const missing = !card.repoPath;
       const hint = [repoSourceLabel(card.repoFolderSource), missing ? tr('a pasta não está no disco') : ''].filter(Boolean).join('; ');
-      const btn = tagButton({ text: card.repoFolder, color: missing ? 'orange' : 'gray', icon: BOARD_ICONS.folder, hint: hint || undefined, class: 'bd-tag--folder' }, () => actions.filterByRepo(card));
-      btn.dataset.focus = 'folder';
-      btn.setAttribute('aria-label', tr('Filtrar pela pasta {0}', [card.repoFolder]));
-      where.append(btn);
-    } else if (canWrite) {
-      const btn = tagButton({ text: tr('sem repo'), dashed: true, icon: BOARD_ICONS.folder, class: 'bd-tag--folder' }, () => this.openFolderPicker(btn, card));
+      const opts = { text: card.repoFolder, color: missing ? 'orange' : 'gray', icon: BOARD_ICONS.folder, hint: hint || undefined, class: 'bd-tag--folder' } as const;
+      if (actions) {
+        const btn = tagButton(opts, () => actions.filterByRepo(card));
+        btn.dataset.focus = 'folder';
+        btn.setAttribute('aria-label', tr('Filtrar pela pasta {0}', [card.repoFolder]));
+        where.append(btn);
+      } else where.append(tag(opts));
+    } else if (actions && canWrite) {
+      const btn = tagButton({ text: tr('sem repo'), dashed: true, icon: BOARD_ICONS.folder, class: 'bd-tag--folder' }, () => this.openFolderPicker(btn, card, actions));
       btn.dataset.focus = 'folder';
       btn.setAttribute('aria-haspopup', 'listbox');
       btn.setAttribute('aria-label', tr('Sem repo: escolher a pasta do código de {0}', [card.ref]));
@@ -256,8 +264,7 @@ export class CardView {
   }
 
   /** As opções de status local (as mesmas no menu do card e no clique da etiqueta). */
-  private statusEntries(card: BoardCard): MenuEntry[] {
-    const { actions } = this;
+  private statusEntries(card: BoardCard, actions: CardActions): MenuEntry[] {
     const options = this.meta().localStatusOptions;
     return [
       { heading: tr('Status local (só aqui)') },
@@ -267,16 +274,16 @@ export class CardView {
     ];
   }
 
-  private openMenu(anchor: HTMLElement, card: BoardCard): void {
-    const { actions, deps } = this;
+  private openMenu(anchor: HTMLElement, card: BoardCard, actions: CardActions): void {
+    const { deps } = this;
     const source = sourceLabel(card.source);
     const entries: MenuEntry[] = [];
     if (deps.canWrite()) {
       entries.push(
-        ...this.statusEntries(card),
+        ...this.statusEntries(card, actions),
         'separator',
         { label: card.pinned ? tr('Desafixar') : tr('Fixar no topo da coluna'), icon: BOARD_ICONS.pin, onSelect: () => actions.setPinned(card, !card.pinned) },
-        { label: tr('Pasta do código…'), icon: BOARD_ICONS.folder, onSelect: (a) => this.openFolderPicker(a, card) },
+        { label: tr('Pasta do código…'), icon: BOARD_ICONS.folder, onSelect: (a) => this.openFolderPicker(a, card, actions) },
       );
     }
     entries.push({ label: tr('Ver os detalhes'), icon: BOARD_ICONS.note, onSelect: () => deps.openCard(card.id) });
@@ -286,7 +293,7 @@ export class CardView {
   }
 
   /** A lista de pastas para escolher a do card à mão. Limpar (só quando foi à mão) volta para a automática. */
-  private openFolderPicker(anchor: HTMLElement, card: BoardCard): void {
+  private openFolderPicker(anchor: HTMLElement, card: BoardCard, actions: CardActions): void {
     const folders = this.meta().repoFolders;
     openPicker(anchor, {
       options: folders.map((f) => ({ value: f, label: f })),
@@ -296,7 +303,7 @@ export class CardView {
       clearLabel: card.repoFolderSource === 'manual' ? tr('Voltar para a pasta automática') : undefined,
       emptyText: tr('Nenhuma pasta encontrada. Confira a pasta dos repositórios em Configurações.'),
       align: 'start',
-      onChange: ([folder]) => this.actions.setRepoFolder(card, folder ?? null),
+      onChange: ([folder]) => actions.setRepoFolder(card, folder ?? null),
     });
   }
 }

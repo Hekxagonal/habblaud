@@ -4,7 +4,8 @@
 //
 //   ?board=<aba>        abre a tela numa aba: "quadro" (padrão), "mrs", "config" ou o painel de um plugin
 //                       ("p.<plugin>.<painel>")
-//   ?card=<id>          abre a tela com os detalhes desse card
+//   ?card=<id>          abre os detalhes desse card: sobre a tela do quadro (com ?board=) ou, sem ela, direto sobre o
+//                       escritório
 //   ?mr=<id>            abre a aba de merge requests com os detalhes desse MR
 //   ?dia=<AAAA-MM-DD>   o dia de referência dos plugins (sem ele, hoje)
 //   ?f.<x>=...          os filtros do quadro: f.q (busca), f.s (fonte), f.p (projeto), f.t (tipo), f.pr (prioridade),
@@ -32,7 +33,7 @@ export function isTabId(v: unknown): v is string {
 }
 
 export interface BoardUrlState {
-  /** Aba aberta; null = a tela do quadro está fechada. */
+  /** Aba aberta; null = a tela do quadro está fechada (o `card` ainda pode estar aberto, sobre o escritório). */
   tab: string | null;
   card: string | null;
   mr: string | null;
@@ -57,11 +58,10 @@ export function parseBoardUrl(search: string): BoardUrlState {
   const card = p.get('card')?.trim() || null;
   const mr = p.get('mr')?.trim() || null;
   const rawTab = p.get('board');
-  // ?card= e ?mr= abrem a tela mesmo sem ?board=; aba desconhecida cai no quadro.
+  // ?mr= abre a tela mesmo sem ?board=; ?card= sozinho abre só o card, sem a tela. Aba desconhecida cai no quadro.
   let tab: string | null = null;
   if (rawTab !== null) tab = isTabId(rawTab) ? rawTab : TAB_BOARD;
-  else if (card) tab = TAB_BOARD;
-  else if (mr) tab = TAB_MRS;
+  else if (mr && !card) tab = TAB_MRS;
 
   const filters = defaultFilters();
   filters.q = p.get('f.q') ?? '';
@@ -82,7 +82,7 @@ export function parseBoardUrl(search: string): BoardUrlState {
 
 /**
  * A query string com o estado do quadro ("" ou "?..."). Os parâmetros que não são do quadro ficam, na ordem em que
- * estavam; os do quadro vão no fim. Com a tela fechada, nada do quadro fica no endereço.
+ * estavam; os do quadro vão no fim. Com a tela fechada, só o card aberto (se houver) fica no endereço.
  */
 export function formatBoardUrl(search: string, state: BoardUrlState): string {
   const out = new URLSearchParams();
@@ -99,7 +99,7 @@ export function formatBoardUrl(search: string, state: BoardUrlState): string {
     if (f.pinned) out.set('f.pin', '1');
     if (f.group === 'local') out.set('f.g', 'local');
     if (!f.hideUnderStory) out.set('f.us', '0');
-  }
+  } else if (state.card) out.set('card', state.card);
   const s = out.toString();
   return s ? `?${s}` : '';
 }
@@ -150,7 +150,7 @@ export class BoardUrl {
     host.onPop(() => {
       const next = parseBoardUrl(host.search());
       // Voltar para um endereço sem o quadro fecha a tela, mas os filtros e o dia ficam para a próxima vez.
-      if (!next.tab) this.current = { ...this.current, tab: null, card: null, mr: null };
+      if (!next.tab) this.current = { ...this.current, tab: null, card: next.card, mr: null };
       else this.current = next;
       this.emit();
     });
@@ -176,7 +176,7 @@ export class BoardUrl {
     const next: BoardUrlState = { ...prev, ...patch, filters: patch.filters ? { ...prev.filters, ...patch.filters } : prev.filters };
     // Fechar a tela fecha também o card e o MR.
     if (!next.tab) {
-      next.card = null;
+      if (patch.tab === null) next.card = patch.card ?? null;
       next.mr = null;
     }
     if (sameUrlState(prev, next)) return;

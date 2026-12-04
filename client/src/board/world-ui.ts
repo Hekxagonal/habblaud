@@ -3,7 +3,7 @@
 // se registra em board/world-bus.ts; o canvas (client/src/world/index.ts) e a Iris (client/src/iris/ui/) só falam com
 // o bus.
 //
-//  - clique num papel        -> os detalhes daquele card (?card=<id>)
+//  - clique num papel        -> os detalhes daquele card (?card=<id>), sem abrir a tela do quadro
 //  - clique no quadro da sala -> a tela do quadro só com as pastas daquela sala (?f.rp=<pasta>; os outros filtros saem)
 //  - clique no da recepção    -> o quadro inteiro, sem filtros
 import './world.css';
@@ -12,6 +12,7 @@ import { SOURCE_STATUSES, type ClaudeStatus } from '../../../shared/board';
 import { h } from '../ui/dom';
 import { clearFilters } from './filters';
 import { agentLabel, sourceLabel, statusLabel } from './labels';
+import { OfficeCard } from './office-card';
 import { AGENT_GLOW } from './palette';
 import type { BoardDeps } from './types';
 import { formatBoardUrl, TAB_BOARD } from './url';
@@ -113,8 +114,8 @@ export function mountBoardWorld(deps: BoardDeps): void {
 
   const openCard = (id: string): void => {
     pending = null;
-    // A tela fechada não guarda card: abrir um card abre a aba Quadro junto.
-    url.update({ tab: url.state.tab ?? TAB_BOARD, card: id, mr: null });
+    // Com a tela fechada abre só a janela do card, por cima do escritório.
+    url.update({ card: id, mr: null });
   };
 
   const filterRoom = (room: Extract<BoardTarget, { kind: 'room' }>): void => {
@@ -161,6 +162,7 @@ export function mountBoardWorld(deps: BoardDeps): void {
       else tip.hide();
     },
     openCard,
+    createCard: () => new OfficeCard(deps),
     openBoard() {
       pending = null;
       deps.openTab(TAB_BOARD);
@@ -168,7 +170,7 @@ export function mountBoardWorld(deps: BoardDeps): void {
     href(cardId) {
       const search = typeof location === 'undefined' ? '' : location.search;
       const path = typeof location === 'undefined' ? '' : location.pathname;
-      return `${path}${formatBoardUrl(search, { ...url.state, tab: cardId ? (url.state.tab ?? TAB_BOARD) : TAB_BOARD, card: cardId, mr: null })}`;
+      return `${path}${formatBoardUrl(search, { ...url.state, tab: cardId ? url.state.tab : TAB_BOARD, card: cardId, mr: null })}`;
     },
   });
 }

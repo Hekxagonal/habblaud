@@ -63,7 +63,7 @@ describe('paletteCss', () => {
   it('tem os papéis, as faixas e as cores da tela', () => {
     for (const kind of Object.keys(PAPERS)) expect(css).toContain(`.bd-paper--${kind}{--paper:`);
     for (const source of Object.keys(STRIPS)) expect(css).toContain(`.bd-src--${source}{--strip:`);
-    expect(css).toContain(`.bd-screen{--bd-outline:${OUTLINE}`);
+    expect(css).toContain(`.bd-screen,.bd-office{--bd-outline:${OUTLINE}`);
   });
 });
 

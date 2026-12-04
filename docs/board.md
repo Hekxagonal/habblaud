@@ -192,7 +192,8 @@ aparece duas vezes. O card que o agente finalizou sai, e só volta se continuar 
 
 - Passar o mouse num papel mostra a referência, o título, a fonte e o selo do agente; no quadro, a lista dos cards
   (na recepção, também a contagem por coluna).
-- Clicar (ou tocar) num papel abre os detalhes do card (`?card=<id>`).
+- Clicar (ou tocar) num papel abre os detalhes do card (`?card=<id>`), sem abrir a tela do quadro.
+- O perfil de um agente mostra o card da tarefa dele no mesmo papel do quadro, com um link para esses detalhes.
 - Clicar no quadro de uma sala abre a tela do quadro só com as pastas daquela sala (`?board=quadro&f.rp=<pasta>`; os
   outros filtros saem). Se nenhuma pasta do quadro é a da sala, o quadro abre sem filtro e avisa.
 - Clicar no quadro da recepção abre o quadro inteiro, sem filtros.
@@ -211,7 +212,7 @@ do navegador funciona. Os outros parâmetros do Habblaud (`?mock=1`, `?agent=`..
 | Parâmetro | O que faz |
 | --- | --- |
 | `?board=<aba>` | Abre a tela numa aba: `quadro` (padrão), `mrs`, `config` ou o painel de um plugin (`p.<plugin>.<painel>`) |
-| `?card=<id>` | Abre a tela com os detalhes desse card |
+| `?card=<id>` | Abre os detalhes desse card: sobre a tela, com `?board=`; sem ele, direto sobre o escritório |
 | `?mr=<id>` | Abre a aba de merge requests com os detalhes desse MR |
 | `?dia=<AAAA-MM-DD>` | O dia de referência dos plugins (sem ele, hoje) |
 | `?f.q=` | Busca |
@@ -222,8 +223,8 @@ do navegador funciona. Os outros parâmetros do Habblaud (`?mock=1`, `?agent=`..
 | `?f.g=local` | Agrupa por status local |
 | `?f.us=0` | Mostra também os cards que já estão dentro de uma história |
 
-Filtro com vários valores repete o parâmetro (`?f.rp=acme/web&f.rp=acme/api`). Com a tela fechada, nada do quadro
-fica no endereço.
+Filtro com vários valores repete o parâmetro (`?f.rp=acme/web&f.rp=acme/api`). Com a tela fechada, só o `?card=`
+aberto (se houver) fica no endereço.
 
 ## Plugins
 

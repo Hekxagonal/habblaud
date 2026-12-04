@@ -1,6 +1,7 @@
 // Fork (Board): a tela do quadro. Cobre o escritório inteiro abaixo da barra do topo e tem uma faixa de abas: Quadro,
 // Merge requests, as abas dos plugins e Configurações. Quem manda é o endereço da página (board/url.ts): com ?board=
-// a tela abre na aba pedida, ?card= abre os detalhes de um card, e o Voltar do navegador desfaz.
+// a tela abre na aba pedida, ?card= abre os detalhes de um card, e o Voltar do navegador desfaz. Só com ?card= a tela
+// continua fechada e a janela do card abre por cima do escritório (`solo`).
 //
 // Enquanto está aberta ela se anuncia como janela modal (`aria-modal`): o teclado do escritório (câmera, atalhos) não
 // reage por baixo. O Esc fecha; a barra do topo continua à mostra e funcionando.
@@ -80,6 +81,8 @@ export class BoardScreen implements UiComponent {
   private failed = false;
   private waiting = false;
   private open = false;
+  /** A tela está fechada e só a janela de um card está aberta. */
+  private solo = false;
   private opener: HTMLElement | null = null;
   /** Os painéis do escritório que a tela cobre e deixou inertes enquanto está aberta. */
   private covered: HTMLElement[] = [];
@@ -169,11 +172,22 @@ export class BoardScreen implements UiComponent {
     const want = url.state.tab;
     // O endereço pode pedir o quadro antes de o primeiro snapshot dizer se ele existe: a tela espera.
     const open = want !== null && store.available;
+    const card = store.available ? url.state.card : null;
+    const solo = want === null && card !== null;
+    if (solo && !this.solo) this.deps.store.activate();
+    this.solo = solo;
+    this.el.classList.toggle('is-solo', solo);
     if (open !== this.open) {
       if (open) this.show();
       else this.hide();
     }
-    if (!open || !want) return;
+    if (!open || !want) {
+      // A janela mora dentro da tela: sem a tela, só ela aparece (board.css `.is-solo`).
+      if (solo) this.el.hidden = false;
+      this.syncCard(card);
+      this.el.hidden = !solo;
+      return;
+    }
 
     this.syncTabs();
     let active = this.tabs.find((t) => t.id === want) ?? null;
@@ -195,17 +209,21 @@ export class BoardScreen implements UiComponent {
       }
     }
 
-    const card = url.state.card;
-    if (card !== this.modal.openId) {
-      if (card) this.modal.open(card);
-      else this.modal.close();
-    }
-    this.modal.render();
+    this.syncCard(card);
 
     if (this.focusPending) {
       this.focusPending = false;
       if (!this.el.contains(document.activeElement)) (this.tablist.querySelector<HTMLElement>('[aria-selected="true"]') ?? this.panel).focus({ preventScroll: true });
     }
+  }
+
+  /** A janela de detalhes acompanha o card do endereço. */
+  private syncCard(card: string | null): void {
+    if (card !== this.modal.openId) {
+      if (card) this.modal.open(card);
+      else this.modal.close();
+    }
+    this.modal.render();
   }
 
   // ---------------------------------------------------------------- abrir e fechar

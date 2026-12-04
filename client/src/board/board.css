@@ -19,11 +19,43 @@
   background: #12151d;
   color: var(--ui-text);
   font: 13px/1.4 var(--font-ui);
-  --bd-px: 2px;
 }
 
 .bd-screen:focus {
   outline: none;
+}
+
+.bd-screen,
+.bd-office {
+  --bd-px: 2px;
+}
+
+/* Só a janela de um card, por cima do escritório: a tela em si não aparece. */
+.bd-screen.is-solo {
+  display: contents;
+}
+
+.bd-screen.is-solo > .bd-tabs,
+.bd-screen.is-solo > .bd-tabpanel {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ o card fora da tela (board/office-card.ts) */
+
+.bd-office {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* a sombra em degrau do papel fica 4 px para fora */
+  padding-right: 4px;
+}
+
+.bd-office__open {
+  align-self: flex-start;
+  font: 600 12.5px/1.4 var(--font-ui);
+  color: var(--ui-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ------------------------------------------------------------------ faixa de abas */
@@ -1299,7 +1331,7 @@
   color: var(--strip-ink);
 }
 
-.bd-card__origin:hover .bd-card__origin-text {
+button.bd-card__origin:hover .bd-card__origin-text {
   text-decoration: underline;
 }
 
