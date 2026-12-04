@@ -201,11 +201,13 @@ const IN_PROGRESS: SourceStatus[] = ['doing', 'review', 'validation'];
 
 // Quem vai primeiro nos quadros das salas: card com um agente trabalhando ou esperando (o de atividade mais recente
 // antes), depois os fixados, depois os em andamento / revisão / validação (o mexido por último antes). Fora disso, null.
+// O card que o agente acabou de finalizar sai (é quando a Iris tira o papel) até o selo ser limpo.
 function roomRank({ item, local }: Row): { tier: number; at: number } | null {
   const time = (iso: string | undefined) => Date.parse(iso ?? '') || 0;
   if (activeAgent(local)) return { tier: 0, at: time(local?.agent?.updatedAt) };
   if (item.sourceStatus === 'done') return null;
   if (local?.pinned) return { tier: 1, at: time(item.updatedAt) };
+  if (local?.agent?.status === 'done') return null;
   if (IN_PROGRESS.includes(item.sourceStatus)) return { tier: 2, at: time(item.updatedAt) };
   return null;
 }

@@ -88,22 +88,18 @@ describe('BoardWorld: o que cada quadro mostra', () => {
     expect(w.notes(WEB.id)).toEqual([]);
   });
 
-  it('os cards que a Iris pregou entram nos pregos que sobram, sem repetir os do quadro', () => {
-    const pinned: Record<string, string[]> = { [WEB.id]: ['ado:1', 'ado:7'], [API.id]: ['ado:8', 'ado:9', 'ado:10'], [RECEPTION_ID]: ['ado:7'] };
+  it('mostra o que está pregado; o card que saiu do resumo fica, sem luz, até a Iris tirar o papel', () => {
+    const pinned: Record<string, string[]> = { [WEB.id]: ['ado:1', 'ado:7'] };
     const w = new BoardWorld((area) => pinned[area] ?? []);
-    const tasks = [irisTask(1), irisTask(7, { status: 'waiting' }), irisTask(8), irisTask(9), irisTask(10)];
-    w.sync({ rooms: [WEB, API], board: summary(), iris: iris({ tasks }) });
-    expect(w.notes(WEB.id).map((n) => [n.id, n.claude, !!n.iris])).toEqual([
-      ['ado:1', 'working', false],
-      ['ado:2', null, false],
-      ['ado:7', 'waiting', true],
-    ]);
-    expect(w.notes(API.id).map((n) => n.id)).toEqual(['gitlab:gitlab.example.com:3', 'ado:8', 'ado:9']);
-    // A recepção já está cheia com os cards do quadro.
-    expect(w.notes(RECEPTION_ID).map((n) => n.id)).toEqual(['ado:1', 'ado:3', 'ado:2']);
-    // Quando a Iris tira o papel, o prego fica livre de novo.
-    pinned[WEB.id] = ['ado:1'];
-    expect(w.notes(WEB.id).map((n) => n.id)).toEqual(['ado:1', 'ado:2']);
+    w.sync({ rooms: [WEB, API], board: summary(), iris: iris({ tasks: [irisTask(1), irisTask(7, { status: 'waiting' })] }) });
+    expect(w.notes(WEB.id).map((n) => [n.id, n.claude])).toEqual([['ado:1', 'working'], ['ado:7', 'waiting']]);
+    expect(w.notes(API.id)).toEqual([]);
+    // O que a sala deveria ter: os cards com agente primeiro, depois os outros da pasta.
+    expect(w.wanted(WEB.id, ['ado:1', 'ado:7'])).toEqual(['ado:1', 'ado:7', 'ado:2']);
+    w.sync({ rooms: [WEB, API], board: summary({ rooms: {}, lobby: [] }) });
+    expect(w.notes(WEB.id).map((n) => [n.id, n.claude])).toEqual([['ado:1', null], ['ado:7', null]]);
+    pinned[WEB.id] = [];
+    expect(w.notes(WEB.id)).toEqual([]);
   });
 
   it('?mock=1: o resumo vem do quadro de mentira e as salas ficam com as pastas dele por ordem de chegada', () => {
@@ -223,6 +219,8 @@ class World {
   sim: Sim;
   now = T0;
   rev = 0;
+  rooms = [WEB];
+  agents = [agent('a')];
 
   constructor(
     public info: IrisInfo | undefined,
@@ -239,8 +237,8 @@ class World {
     const snap: OfficeSnapshot = {
       rev: ++this.rev,
       serverTime: this.now,
-      rooms: [WEB],
-      agents: [agent('a')],
+      rooms: this.rooms,
+      agents: this.agents,
       accounts: [],
       ...(this.info ? { iris: this.info } : {}),
       ...(this.board ? { board: this.board } : {}),
@@ -257,6 +255,11 @@ class World {
       if (until?.()) return true;
     }
     return false;
+  }
+
+  /** Os papéis no quadro da sala. */
+  ids(): string[] {
+    return this.sim.boardWorld.notes(WEB.id).map((n) => n.id);
   }
 
   hasBoards(): boolean {
@@ -289,8 +292,43 @@ describe('quadros do escritório no Sim', () => {
 
   it('com a Iris e o quadro: o card que a Iris pregou e o quadro já mostra não aparece duas vezes', () => {
     const w = new World(iris({ tasks: [irisTask(1, { sessionId: 's-a' }), irisTask(7, { sessionId: 's-a' })] }), summary());
-    expect(w.sim.iris.boards.pinned(WEB.id)).toEqual(['ado:1', 'ado:7']);
-    expect(w.sim.boardWorld.notes(WEB.id).map((n) => n.id)).toEqual(['ado:1', 'ado:2', 'ado:7']);
+    expect(w.sim.iris.boards.pinned(WEB.id)).toEqual(['ado:1', 'ado:7', 'ado:2']);
+    expect(w.ids()).toEqual(['ado:1', 'ado:7', 'ado:2']);
+  });
+
+  it('card novo no quadro: o papel só aparece quando a Iris chega à sala; concluído, ela vai tirar', () => {
+    const only = (...cards: BoardRoomCard[]) => summary({ rooms: { 'c:/code/acme/web': cards }, lobby: cards });
+    const w = new World(iris(), only());
+    expect(w.ids()).toEqual([]);
+    w.board = only(card(5, { claude: 'working' }));
+    w.push();
+    expect(w.ids()).toEqual([]);
+    expect(w.sim.iris.boards.nextJob()).toEqual({ area: WEB.id, why: 'pin' });
+    expect(w.run(60, () => w.ids().length === 1)).toBe(true);
+    expect(w.sim.iris.social()?.where).toEqual({ kind: 'board', room: 'web' });
+    w.board = only();
+    w.push();
+    expect(w.ids()).toEqual(['ado:5']);
+    expect(w.run(90, () => w.ids().length === 0)).toBe(true);
+  });
+
+  it('com a Iris fora do ar os papéis mudam sozinhos, e ela não corre para refazer tudo ao voltar', () => {
+    const w = new World(iris({ online: false }), summary());
+    w.board = summary({ rooms: { 'c:/code/acme/web': [card(5)] } });
+    w.push();
+    expect(w.ids()).toEqual(['ado:5']);
+    w.info = iris();
+    w.push();
+    expect(w.sim.iris.boards.nextJob()).toBeNull();
+  });
+
+  it('a sala que está fechando fica com os papéis e a Iris não vai até lá', () => {
+    const w = new World(iris(), summary());
+    w.rooms = [];
+    w.agents = [];
+    w.push();
+    expect(w.sim.iris.boards.nextJob()).toBeNull();
+    expect(w.ids()).toEqual(['ado:1', 'ado:2']);
   });
 
   it('a Iris vai ao quadro da recepção quando o quadro começa a sincronizar (`board.syncing`)', () => {

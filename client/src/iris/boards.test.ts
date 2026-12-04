@@ -257,7 +257,12 @@ describe('quadros de cards: a Iris e os agentes', () => {
     expect(w.boards.papers(RECEPTION_ID)).toBe(0);
     w.push({ workflowSyncing: true });
     expect(w.boards.nextJob()).toEqual({ area: RECEPTION_ID, why: 'tidy' });
-    expect(w.run(60, () => w.boards.papers(RECEPTION_ID) === 1)).toBe(true);
+    // espera na frente do quadro enquanto sincroniza, e só então atualiza os papéis
+    expect(w.run(60, () => w.atBoard(w.irisCh) && w.irisCh.step?.t === 'until')).toBe(true);
+    w.run(5);
+    expect(w.boards.papers(RECEPTION_ID)).toBe(0);
+    w.push({ workflowSyncing: false });
+    expect(w.run(10, () => w.boards.papers(RECEPTION_ID) === 1)).toBe(true);
     expect(w.sim.iris.social()?.where).toEqual({ kind: 'board', room: null });
   });
 

@@ -176,12 +176,17 @@ inteira (`C:/code/web` não é `C:/code/web-admin`). Os cards entram no quadro d
 Juntando mais de uma pasta, o mesmo card não se repete e os que têm agente trabalhando ou aguardando vêm primeiro. Um
 worktree criado fora da pasta do repositório não casa com ela.
 
-**O quadro e as tarefas da Iris**
+**Quem prega os papéis**
 
-Com o quadro ligado, os cards dele ocupam os primeiros pregos, na ordem do servidor. Nos pregos que sobram entram os
-cards das tarefas abertas da Iris que ela pregou naquele quadro e que o resumo não trouxe (um card sem pasta de
-código, por exemplo). O mesmo card nunca aparece duas vezes: vale o do quadro. Tarefa da Iris sem card continua fora.
-Sem `board` no snapshot, os quadros seguem só com as tarefas da Iris, como em [iris.md](iris.md).
+Com a Iris no ar, o que está acima é o que cada quadro deveria mostrar, e é ela quem muda os papéis, indo até lá
+(`client/src/iris/boards.ts`): prega o card que entrou, tira o que saiu e, na recepção, espera o sync acabar para
+atualizar. Até ela chegar, o card que saiu continua pregado, sem luz. A luz do selo e a faixa das colunas são sempre as
+de agora. Sem a Iris, os papéis mudam sozinhos. Ao abrir a página, os quadros já estão em dia.
+
+O card de um agente sempre tem lugar: primeiro vão os cards com agente trabalhando ou aguardando (os do quadro e os das
+tarefas abertas da Iris naquela sala, mesmo sem pasta de código), depois os outros em andamento. O mesmo card nunca
+aparece duas vezes. O card que o agente finalizou sai, e só volta se continuar em andamento depois de o selo ser limpo
+(os fixados ficam). Sem `board` no snapshot, os quadros seguem só com as tarefas da Iris, como em [iris.md](iris.md).
 
 **Clique e dica**
 

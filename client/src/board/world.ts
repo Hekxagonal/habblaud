@@ -11,10 +11,12 @@
 // e de `board.lobby` (os do prédio todo). Sem `board` (quadro desligado ou servidor antigo) nada daqui roda e os
 // quadros seguem só com as tarefas da Iris (client/src/iris/boards.ts), como antes.
 //
-// Como as duas listas se juntam quando as duas existem (mergeNotes): os cards do quadro ocupam os primeiros pregos, na
-// ordem do servidor; nos pregos que sobram entram os cards das tarefas abertas da Iris que ela pregou naquele quadro e
-// que o resumo não trouxe (um card sem pasta de código, ou fora dos 3 primeiros). O mesmo card nunca aparece duas
-// vezes. Tarefa da Iris sem card continua fora do quadro, como antes.
+// Como as duas listas se juntam quando as duas existem (mergeNotes): primeiro os cards com um agente trabalhando ou
+// esperando (os do quadro e depois os das tarefas abertas da Iris naquela sala que o resumo não trouxe: um card sem pasta
+// de código, ou de outra pasta), para o card do agente sempre ter lugar; nos pregos que sobram, os outros cards do
+// quadro, na ordem do servidor. O mesmo card nunca aparece duas vezes. Tarefa da Iris sem card fica fora do quadro.
+//
+// Essa é a lista que o quadro deveria mostrar; quem prega e tira os papéis é a Iris (client/src/iris/boards.ts).
 import { BOARD_ROOM_MAX, SOURCE_STATUSES, type BoardCard, type BoardRoomCard, type BoardSource, type BoardSummary, type ClaudeStatus, type SourceStatus } from '../../../shared/board';
 import { irisTaskOpen, type IrisTask } from '../../../shared/iris';
 
@@ -122,9 +124,12 @@ export function irisNote(task: IrisTask): WorldNote | null {
   return { id: task.card.id, ref: task.card.ref, title: task.card.title, source: sourceOfCardId(task.card.id), claude: task.status === 'waiting' ? 'waiting' : 'working', iris: true };
 }
 
+/** O papel de um card do resumo do quadro. */
+export const boardNote = (c: BoardRoomCard): WorldNote => ({ id: c.id, ref: c.ref, title: c.title, source: c.source, claude: c.claude });
+
 /**
- * Os papéis de um quadro: os cards do quadro primeiro; nos pregos que sobram, os cards das tarefas da Iris (`extras`)
- * que ainda não estão ali. Nunca o mesmo card duas vezes.
+ * Os papéis que um quadro deveria ter: os cards com agente ativo, os das tarefas da Iris (`extras`) e, nos pregos que
+ * sobram, os outros cards do quadro. Nunca o mesmo card duas vezes.
  */
 export function mergeNotes(cards: readonly BoardRoomCard[], extras: readonly WorldNote[] = [], max = BOARD_ROOM_MAX): WorldNote[] {
   const out: WorldNote[] = [];
@@ -134,8 +139,9 @@ export function mergeNotes(cards: readonly BoardRoomCard[], extras: readonly Wor
     seen.add(n.id);
     out.push(n);
   };
-  for (const c of cards) push({ id: c.id, ref: c.ref, title: c.title, source: c.source, claude: c.claude });
+  for (const c of cards) if (activeAgent(c)) push(boardNote(c));
   for (const n of extras) push(n);
+  for (const c of cards) push(boardNote(c));
   return out;
 }
 

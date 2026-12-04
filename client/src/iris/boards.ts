@@ -13,8 +13,9 @@
 // página, os quadros já aparecem como estão (sem a Iris correr para atualizar tudo).
 //
 // Fork (Board): com o quadro de cards dentro do Habblaud (`OfficeSnapshot.board`), os quadros existem mesmo sem a Iris e
-// mostram os cards de verdade (client/src/board/world.ts): os papéis daqui só ocupam os pregos que sobram, e a ida ao
-// quadro da recepção acompanha o sync do quadro (`board.syncing`).
+// mostram os cards de verdade (client/src/board/world.ts). Quem prega e tira os papéis continua sendo a Iris: o quadro diz
+// que cards cada sala deveria ter (`boardWorld.wanted`) e o papel só muda quando ela chega. Com ela fora do ar, os
+// quadros se atualizam sozinhos. Na recepção ela espera o sync do quadro acabar (`board.syncing`) para atualizar os papéis.
 import type { IrisInfo, IrisTask } from '../../../shared/iris';
 import { irisTaskFor, irisTaskOpen, normPath } from '../../../shared/iris';
 import type { FurnitureKind } from '../art/api';
@@ -40,6 +41,8 @@ export const CONSULT_EVERY_MS: readonly [number, number] = [240_000, 540_000];
 const CONSULT_READ_MS: readonly [number, number] = [6_000, 10_000];
 /** Sem poder ir agora (não está na mesa, lugar ocupado): tenta de novo depois disto. */
 const CONSULT_RETRY_MS = 20_000;
+/** Quanto a Iris espera, no quadro da recepção, o sync acabar. */
+const SYNC_WAIT_MS = 120_000;
 /** A Iris pregando ou anotando, e lendo o quadro depois. */
 const PIN_MS = 2_200;
 const LOOK_MS = 1_400;
@@ -169,7 +172,7 @@ const sameList = (a: readonly string[], b: readonly string[]): boolean => a.leng
 /** O que os quadros usam do `Sim` (o próprio `Sim` serve). */
 export interface BoardsHost {
   readonly chars: ReadonlyMap<string, Character>;
-  readonly rooms: ReadonlyMap<string, { readonly id: string; readonly info: { readonly path: string; readonly name: string } }>;
+  readonly rooms: ReadonlyMap<string, { readonly id: string; readonly listed: boolean; readonly phase: string; readonly info: { readonly path: string; readonly name: string } }>;
   readonly spots: {
     ofKind(kind: SpotKind): readonly SpotDef[];
     isFree(id: string, by?: string): boolean;
@@ -180,9 +183,10 @@ export interface BoardsHost {
   interruptible(s: Step): boolean;
   /**
    * Fork (Board): o quadro de cards do Habblaud (client/src/board/world-sim.ts). `syncing` null = não há quadro nesta
-   * página, e vale o `workflowSyncing` da Iris.
+   * página, e valem o `workflowSyncing` e as tarefas da Iris. `wanted` = os cards que o quadro de uma área deveria
+   * mostrar (`extras`: os das tarefas da Iris naquela área).
    */
-  readonly boardWorld?: { readonly syncing: boolean | null };
+  readonly boardWorld?: { readonly active: boolean; readonly syncing: boolean | null; wanted(areaId: string, extras: readonly string[]): string[] };
 }
 
 function between(rng: () => number, [a, b]: readonly [number, number]): number {
@@ -282,25 +286,46 @@ export class IrisBoards {
     return out;
   }
 
+  /** Fork (Board): os cards que cada quadro deveria mostrar, com o quadro de cards do Habblaud. */
+  private boardDesired(board: NonNullable<BoardsHost['boardWorld']>, iris: IrisInfo | undefined): Map<string, string[]> {
+    const tasks = iris ? this.computeDesired(iris) : new Map<string, string[]>();
+    const out = new Map<string, string[]>([[RECEPTION_ID, board.wanted(RECEPTION_ID, tasks.get(RECEPTION_ID) ?? [])]]);
+    // a sala que está fechando fica com os papéis que tem
+    for (const r of this.host.rooms.values()) out.set(r.id, r.listed ? board.wanted(r.id, tasks.get(r.id) ?? []) : [...this.pinned(r.id)]);
+    return out;
+  }
+
+  /** O quadro da recepção está diferente do que deveria mostrar? */
+  private receptionStale(): boolean {
+    const cur = this.pinned(RECEPTION_ID);
+    return !sameList(cur, reconcile(cur, this.desired.get(RECEPTION_ID) ?? []));
+  }
+
   /** Novo snapshot. Na primeira vez os quadros já ficam como estão (quem abre a página não vê a Iris correr). */
   sync(iris: IrisInfo | undefined): void {
     this.info = iris;
-    if (!this.enabled || !iris) return;
-    this.desired = this.computeDesired(iris);
+    const board = this.host.boardWorld?.active ? this.host.boardWorld : null;
+    if (!this.enabled || (!iris && !board)) return;
+    // a sala que fechou leva os papéis: se abrir de novo, o quadro começa vazio
+    for (const area of [...this.shown.keys()]) if (area !== RECEPTION_ID && !this.host.rooms.has(area)) this.shown.delete(area);
+    this.desired = board ? this.boardDesired(board, iris) : this.computeDesired(iris!);
     // Fork (Board): com o quadro dentro do Habblaud quem diz que há um sync é ele (`OfficeSnapshot.board.syncing`); a
     // Iris nova nem manda mais o `workflowSyncing`. Sem o quadro aqui, vale o campo antigo.
-    const syncing = this.host.boardWorld?.syncing ?? !!iris.workflowSyncing;
-    if (!this.primed) {
+    const syncing = this.host.boardWorld?.syncing ?? !!iris?.workflowSyncing;
+    const tasks = iris?.tasks ?? [];
+    // Fork (Board): com a Iris fora do ar não há quem pregue: os cards do quadro aparecem e somem sozinhos
+    if (!this.primed || (board && !iris?.online)) {
       this.primed = true;
-      for (const [area, want] of this.desired) this.shown.set(area, reconcile([], want));
-      for (const t of iris.tasks) this.notes.set(t.id, t.note ?? '');
+      this.settleAll();
+      this.notes = new Map(tasks.map((t) => [t.id, t.note ?? '']));
       this.syncing = syncing;
       return;
     }
-    if (syncing && !this.syncing) this.reception = true;
+    // começou um sync: ela vai para a recepção; acabou e os cards mudaram: ela atualiza os papéis
+    if (syncing !== this.syncing && (syncing || this.receptionStale())) this.reception = true;
     this.syncing = syncing;
     const present = new Set<string>();
-    for (const t of iris.tasks) {
+    for (const t of tasks) {
       present.add(t.id);
       const note = t.note ?? '';
       const prev = this.notes.get(t.id);
@@ -315,9 +340,14 @@ export class IrisBoards {
   /** A próxima ida da Iris a um quadro: salas com card entrando ou saindo, depois notas, depois a recepção. */
   nextJob(): BoardJob | null {
     if (!this.enabled || !this.primed) return null;
+    return this.roomJob() ?? (this.reception ? { area: RECEPTION_ID, why: 'tidy' } : null);
+  }
+
+  /** A próxima ida ao quadro de uma sala (as que ainda estão sendo montadas esperam). */
+  private roomJob(): BoardJob | null {
     const areas = new Set([...this.desired.keys(), ...this.shown.keys()]);
     for (const area of areas) {
-      if (area === RECEPTION_ID || !this.host.rooms.has(area)) continue;
+      if (area === RECEPTION_ID || this.host.rooms.get(area)?.phase !== 'ready') continue;
       const cur = this.shown.get(area) ?? [];
       const next = reconcile(cur, this.desired.get(area) ?? []);
       if (!sameList(cur, next)) return { area, why: next.some((id) => !cur.includes(id)) ? 'pin' : 'unpin' };
@@ -326,7 +356,7 @@ export class IrisBoards {
       if (this.host.rooms.has(area)) return { area, why: 'note' };
       this.writes.delete(area);
     }
-    return this.reception ? { area: RECEPTION_ID, why: 'tidy' } : null;
+    return null;
   }
 
   /** Um lugar livre na frente do quadro da área (para `by`), ou null. */
@@ -345,8 +375,10 @@ export class IrisBoards {
     if (!spot || !this.host.reserveTemp(ch, spot)) return false;
     this.visit = job;
     if (ch.atSpot || ch.seated) ch.queue.push({ t: 'exit' });
+    ch.queue.push({ t: 'go', tx: spot.tx, ty: spot.ty, fx: spot.x, fy: spot.y, dir: spot.dir });
+    // na recepção ela espera o sync acabar (os cards novos chegam no fim dele), a menos que uma sala precise dela
+    if (job.area === RECEPTION_ID) ch.queue.push({ t: 'until', cond: () => !this.syncing || !!this.roomJob(), minMs: 0, maxMs: SYNC_WAIT_MS, pose: 'stand', dir: 'up' });
     ch.queue.push(
-      { t: 'go', tx: spot.tx, ty: spot.ty, fx: spot.x, fy: spot.y, dir: spot.dir },
       { t: 'do', fn: () => say(job.why) },
       { t: 'act', pose: 'use', ms: PIN_MS, dir: 'up' },
       { t: 'do', fn: () => this.apply(job) },

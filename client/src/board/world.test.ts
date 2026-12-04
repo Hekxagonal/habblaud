@@ -97,17 +97,17 @@ describe('papéis: o quadro e as tarefas da Iris', () => {
     expect(irisNote(task(4, { card: undefined }))).toBeNull();
   });
 
-  it('os cards do quadro ficam com os primeiros pregos e o mesmo card não aparece duas vezes', () => {
+  it('os cards com agente vêm primeiro (os do quadro e os das tarefas) e o mesmo card não aparece duas vezes', () => {
     const extras = [irisNote(task(2))!, irisNote(task(7))!, irisNote(task(8))!];
     const notes = mergeNotes([card(1), card(2, { claude: 'waiting' })], extras);
-    expect(notes.map((n) => n.id)).toEqual(['ado:1', 'ado:2', 'ado:7']);
+    expect(notes.map((n) => n.id)).toEqual(['ado:2', 'ado:7', 'ado:8']);
     // O card 2 é o do quadro (com o selo que o quadro diz), não o da tarefa.
-    expect(notes[1]).toEqual({ id: 'ado:2', ref: 'BUG#2', title: 'Card 2', source: 'azure', claude: 'waiting' });
-    expect(notes[2].iris).toBe(true);
+    expect(notes[0]).toEqual({ id: 'ado:2', ref: 'BUG#2', title: 'Card 2', source: 'azure', claude: 'waiting' });
+    expect(notes[1].iris).toBe(true);
   });
 
-  it('quadro cheio não deixa prego para a Iris; quadro vazio mostra só os dela', () => {
-    expect(mergeNotes([card(1), card(2), card(3)], [irisNote(task(7))!]).map((n) => n.id)).toEqual(['ado:1', 'ado:2', 'ado:3']);
+  it('o card do agente tem lugar mesmo com o quadro cheio de cards sem agente', () => {
+    expect(mergeNotes([card(1), card(2), card(3)], [irisNote(task(7))!]).map((n) => n.id)).toEqual(['ado:7', 'ado:1', 'ado:2']);
     expect(mergeNotes([], [irisNote(task(7))!]).map((n) => n.id)).toEqual(['ado:7']);
   });
 });

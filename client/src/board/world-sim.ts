@@ -1,6 +1,7 @@
 // Fork (Board): os quadros de cards dentro do `Sim` (client/src/world/sim/sim.ts tem um `BoardWorld`). A cada snapshot
-// ele guarda o resumo do quadro (`OfficeSnapshot.board`; no ?mock=1, o do quadro de mentira) e decide os cards de cada
-// sala e da recepção (as regras estão em board/world.ts). O renderer pede o desenho dos papéis na ardósia de cada
+// ele guarda o resumo do quadro (`OfficeSnapshot.board`; no ?mock=1, o do quadro de mentira) e decide os cards que cada
+// sala e a recepção deveriam mostrar (`wanted`; as regras estão em board/world.ts). O que está pregado de fato é a Iris
+// quem muda, indo até lá (client/src/iris/boards.ts). O renderer pede o desenho dos papéis na ardósia de cada
 // `blackboard_stand` (draw), e o que foi desenhado fica guardado para o clique e a dica (pick, target).
 //
 // Sem resumo (quadro desligado, servidor antigo, Visita, timelapse) `active` é falso e nada daqui aparece: os quadros
@@ -8,7 +9,7 @@
 import { BOARD_ROOM_MAX, type BoardRoomCard, type BoardSummary } from '../../../shared/board';
 import type { OfficeSnapshot } from '../../../shared/types';
 import { RECEPTION_ID } from '../world/layout/core';
-import { irisNote, mergeNotes, MockRoomAlias, roomCards, type WorldNote } from './world';
+import { boardNote, irisNote, mergeNotes, MockRoomAlias, roomCards, type WorldNote } from './world';
 import { boardOffice, type BoardTarget } from './world-bus';
 import { drawCounts, drawNotes, drawSyncCue, type Rect } from './world-draw';
 
@@ -43,15 +44,18 @@ export class BoardWorld {
   private roomPaths: string[] = [];
   /** Os cards do quadro em cada área (salas e recepção). */
   private cards = new Map<string, BoardRoomCard[]>();
-  /** Os cards das tarefas abertas da Iris, pelo id (para os pregos que sobram). */
+  /** Os cards das tarefas abertas da Iris, pelo id. */
   private irisNotes = new Map<string, WorldNote>();
+  /** Os cards do resumo, pelo id, e o último papel de cada card (o que saiu do resumo fica até a Iris tirar). */
+  private byId = new Map<string, BoardRoomCard>();
+  private last = new Map<string, WorldNote>();
   private merged = new Map<string, { key: string; notes: readonly WorldNote[] }>();
   private drawn = new Map<string, DrawnBoard>();
   private alias = new MockRoomAlias();
   private version = 0;
 
-  /** `irisPinned`: os cards que a Iris tem pregados no quadro de uma área (IrisBoards.pinned), na ordem. */
-  constructor(private readonly irisPinned: (areaId: string) => readonly string[] = () => []) {}
+  /** `pinned`: os cards pregados no quadro de uma área (IrisBoards.pinned), na ordem; null = os que ele deveria ter. */
+  constructor(private readonly pinned: (areaId: string) => readonly string[] | null = () => null) {}
 
   /** Há um quadro de cards nesta página: os quadros do escritório mostram os cards dele. */
   get active(): boolean {
@@ -73,9 +77,11 @@ export class BoardWorld {
     this.rooms.clear();
     this.cards.clear();
     this.irisNotes.clear();
+    this.byId.clear();
     this.roomPaths = [];
     if (!snap || !summary) {
       this.drawn.clear();
+      this.last.clear();
       return;
     }
     let pathOf = (r: { path: string }): string => r.path;
@@ -92,22 +98,39 @@ export class BoardWorld {
       this.cards.set(r.id, roomCards(summary.rooms, path, this.roomPaths));
     }
     this.cards.set(RECEPTION_ID, summary.lobby.slice(0, BOARD_ROOM_MAX));
+    for (const c of [...Object.values(summary.rooms).flat(), ...summary.lobby]) this.byId.set(c.id, c);
     for (const t of snap.iris?.tasks ?? []) {
       const note = irisNote(t);
       if (note && !this.irisNotes.has(note.id)) this.irisNotes.set(note.id, note);
     }
   }
 
-  /** Os papéis do quadro de uma área agora (até 3): os cards do quadro e, nos pregos que sobram, os que a Iris pregou. */
+  /** Os cards que o quadro de uma área deveria mostrar (até 3). `extras`: os das tarefas abertas da Iris naquela área. */
+  wanted(areaId: string, extras: readonly string[] = []): string[] {
+    const tasks = extras.map((id) => this.noteOf(id)).filter((n): n is WorldNote => !!n);
+    return mergeNotes(this.cards.get(areaId) ?? [], tasks).map((n) => n.id);
+  }
+
+  /** O papel de um card: o do quadro, o da tarefa da Iris ou, se ele já saiu dos dois, o último (com a luz apagada). */
+  private noteOf(id: string): WorldNote | null {
+    const card = this.byId.get(id);
+    const now = card ? boardNote(card) : this.irisNotes.get(id);
+    if (now) {
+      this.last.set(id, now);
+      return now;
+    }
+    const old = this.last.get(id);
+    return old ? { ...old, claude: null } : null;
+  }
+
+  /** Os papéis pregados no quadro de uma área agora (até 3). */
   notes(areaId: string): readonly WorldNote[] {
-    const cards = this.cards.get(areaId);
-    if (!this.summary || !cards) return EMPTY;
-    const pinned = this.irisPinned(areaId);
+    if (!this.summary) return EMPTY;
+    const pinned = this.pinned(areaId) ?? this.wanted(areaId);
     const key = `${this.version}|${pinned.join('|')}`;
     const hit = this.merged.get(areaId);
     if (hit?.key === key) return hit.notes;
-    const extras = pinned.map((id) => this.irisNotes.get(id)).filter((n): n is WorldNote => !!n);
-    const notes = mergeNotes(cards, extras);
+    const notes = pinned.map((id) => this.noteOf(id)).filter((n): n is WorldNote => !!n);
     this.merged.set(areaId, { key, notes });
     return notes;
   }
@@ -118,7 +141,7 @@ export class BoardWorld {
    */
   draw(ctx: CanvasRenderingContext2D, areaId: string, slate: Rect, now: number, clickable = true): void {
     const summary = this.summary;
-    if (!summary || !this.cards.has(areaId)) return;
+    if (!summary) return;
     const notes = this.notes(areaId);
     const rects = drawNotes(ctx, slate, notes, now);
     if (areaId === RECEPTION_ID) {

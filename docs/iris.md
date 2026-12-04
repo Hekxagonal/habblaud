@@ -47,8 +47,9 @@ O que aparece no escritório:
   da recepção mostra os cards em andamento de todo o prédio (até 3); a Iris passa por lá de vez em quando quando está
   ociosa e sempre que o My Workflow começa uma sincronização (`IrisStatePush.workflowSyncing`). Ao abrir o
   escritório, os quadros já começam em dia. Código em `client/src/iris/boards.ts`. Com o quadro de cards do Habblaud
-  ligado (snapshot com `board`), os quadros mostram os cards de verdade de cada pasta e os papéis da Iris só ocupam
-  os pregos que sobram, sem repetir card; a ida dela ao quadro da recepção passa a seguir `board.syncing`. Ver "Os
+  ligado (snapshot com `board`), os papéis são os cards de verdade: os dos agentes da sala e, nos pregos que sobram, os
+  em andamento da pasta. Quem prega e tira continua sendo a Iris: o papel só muda quando ela chega. Na recepção, ela
+  espera o sync acabar (`board.syncing`) e aí atualiza os papéis. Com ela fora do ar, os papéis mudam sozinhos. Ver "Os
   quadros no escritório" em [board.md](board.md).
 
 E na Iris:

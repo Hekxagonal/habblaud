@@ -261,6 +261,17 @@ describe('boardSummaryParts', () => {
     expect(ids(later.lobby)).toEqual(['ado:9', 'gitlab:gitlab.example.com:8', 'ado:4']);
   });
 
+  it('o card que o agente finalizou sai dos quadros até o selo ser limpo', () => {
+    const ctx = newCtx();
+    insertItem(ctx, { id: 'ado:1', sourceStatus: 'doing' });
+    setAgentBadge(ctx, 'ado:1', badge('working'));
+    expect(ids(boardSummaryParts(ctx).lobby)).toEqual(['ado:1']);
+    setAgentBadge(ctx, 'ado:1', badge('done'));
+    expect(boardSummaryParts(ctx).lobby).toEqual([]);
+    clearAgentBadge(ctx, 'ado:1');
+    expect(ids(boardSummaryParts(ctx).lobby)).toEqual(['ado:1']);
+  });
+
   it('diz quando foi o último sync que deu certo (sem contar as fontes dos plugins)', () => {
     const ctx = newCtx();
     const run = (source: string, finishedAt: string | null, ok: number | null) =>
