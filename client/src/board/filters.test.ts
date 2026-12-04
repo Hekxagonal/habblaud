@@ -53,6 +53,7 @@ function card(over: Partial<BoardCard> = {}): BoardCard {
     note: null,
     inboxCount: 0,
     analysis: null,
+    repos: [],
     repoFolder: null,
     repoFolderSource: null,
     repoPath: null,
@@ -99,7 +100,7 @@ describe('filterCards', () => {
   const underStory = card({ id: 'ado:11', ref: 'TASK#11', title: 'Validar o CEP', parent: { id: 'ado:10', ref: 'US#10', title: story.title, type: 'User Story' } });
   const orphanParent = card({ id: 'ado:12', ref: 'TASK#12', title: 'Tarefa de história fora do quadro', parent: { id: 'ado:99', ref: 'US#99', title: 'Fora', type: 'User Story' } });
   const underFeature = card({ id: 'ado:13', ref: 'TASK#13', title: 'Filho de feature', parent: { id: 'ado:10', ref: 'F#10', title: 'x', type: 'Feature' } });
-  const gitlab = card({ id: 'gitlab:gitlab.example.com:5', source: 'gitlab', ref: 'api#5', title: 'Paginar pedidos', project: 'acme/loja/api', projectShort: 'api', tags: ['backend'], repoFolder: 'loja/api', priority: 2, roles: ['reviewer'] });
+  const gitlab = card({ id: 'gitlab:gitlab.example.com:5', source: 'gitlab', ref: 'api#5', title: 'Paginar pedidos', project: 'acme/loja/api', projectShort: 'api', tags: ['backend'], repos: [{ folder: 'loja/api', path: null }], priority: 2, roles: ['reviewer'] });
   const seal = card({ id: 'local:1', source: 'local', ref: 'L-1', title: 'Card local sem selo', hiddenUnlessFiltered: true, project: 'Pessoal', projectShort: 'Pessoal' });
   const all = [story, underStory, orphanParent, underFeature, gitlab, seal];
 
@@ -134,6 +135,13 @@ describe('filterCards', () => {
     expect(ids(filterCards(all, withFilters({ priority: [0], source: ['azure'], hideUnderStory: false })))).toEqual(['ado:10', 'ado:11', 'ado:12', 'ado:13']);
     expect(ids(filterCards(all, withFilters({ repo: [REPO_NONE], source: ['gitlab'] })))).toEqual([]);
     expect(ids(filterCards(all, withFilters({ repo: ['loja/api'] })))).toEqual(['gitlab:gitlab.example.com:5']);
+  });
+
+  it('a história aparece no filtro de cada uma das pastas dela', () => {
+    const us = card({ id: 'ado:20', type: 'User Story', repos: [{ folder: 'loja/web', path: null }, { folder: 'loja/api', path: null }] });
+    for (const folder of ['loja/web', 'loja/api']) expect(ids(filterCards([us, story], withFilters({ repo: [folder] })))).toEqual(['ado:20']);
+    expect(ids(filterCards([us, story], withFilters({ repo: [REPO_NONE] })))).toEqual(['ado:10']);
+    expect(filterOptions([us], [], {}).repo.map((o) => o.value)).toEqual(['loja/api', 'loja/web', REPO_NONE]);
   });
 
   it('projeto e estado são por fonte', () => {

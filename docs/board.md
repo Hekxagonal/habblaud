@@ -68,6 +68,7 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
   "mergeRequestDays": 30,
   "reposRoot": "C:/code",
   "reposScanDepth": 3,
+  "extraRepos": ["D:/app"],
   "plugins": {
     "meu-plugin": { "enabled": true, "opcao": 1 }
   }
@@ -84,7 +85,10 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
 - `gitlab[].statusLabelPrefix`: a scoped label que dá o status. Sem ela, issue aberta fica "a fazer" e fechada,
   "concluído".
 - `reposRoot`: a pasta com os seus checkouts. Cada card ganha a pasta onde está o código dele (pelo remote, pelos
-  links do card, por regras de palavra-chave ou à mão).
+  links do card, por regras de palavra-chave ou à mão). Uma história (User Story) tem a soma das pastas dos filhos dela
+  (`repos`; `repoFolder` é a principal) e aparece no filtro de cada uma.
+- `extraRepos`: checkouts que ficam fora do `reposRoot`. Cada um aparece com o nome da pasta dele (`app`). Só vale com
+  `reposRoot`.
 
 O mapa "estado na fonte → coluna", as opções de status local, as regras de pasta e os intervalos do sync automático
 ficam no banco e são editados na aba Configurações do quadro.

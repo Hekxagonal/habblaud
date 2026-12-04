@@ -19,8 +19,14 @@ describe('parseBoardConfig', () => {
       mergeRequestDays: 30,
       reposRoot: null,
       reposScanDepth: 3,
+      extraRepos: [],
       plugins: {},
     });
+  });
+
+  it('extraRepos: lista de pastas, sem repetir', () => {
+    expect(parseBoardConfig({ extraRepos: ['/code/app', '/code/app'] }).extraRepos).toEqual([resolve('/code/app')]);
+    for (const extraRepos of ['/code/app', [1], ['']]) expect(() => parseBoardConfig({ extraRepos })).toThrow(BoardConfigError);
   });
 
   it('azure: os padrões e o nome da organização', () => {

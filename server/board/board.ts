@@ -7,14 +7,16 @@ import type {
   BoardRoomCard,
   BoardSummary,
   CardLink,
+  CardRepo,
   ChildSummary,
   DetailSection,
   ItemDetails,
   LocalStatus,
+  RepoFolderSource,
   Role,
   SourceStatus,
 } from '../../shared/board';
-import { BOARD_ROOM_MAX, claudeStatusOf } from '../../shared/board';
+import { BOARD_ROOM_MAX, claudeStatusOf, isStoryType } from '../../shared/board';
 import { findCard, isCreatedByClaude, listCardRows, toCardRow, type CardDbRow, type CardRow as Row, type ItemLocalRow, type ItemRow } from './cards';
 import { BoardError, type BoardCtx } from './ctx';
 import { STATUS_LABEL } from './labels';
@@ -87,9 +89,33 @@ const link = (item: ItemRow): CardLink => ({ id: item.id, ref: item.ref, title: 
 const repoOf = ({ item, local }: Row, repo: RepoContext) =>
   resolveRepoFolder(item, { manual: local?.repoFolder ?? null, agent: local?.agentRepoFolder ?? null }, repo);
 
+/**
+ * As pastas do card, a principal primeiro. A história (User Story) tem a soma das pastas dos filhos dela, a com mais
+ * filhos na frente; a escolhida à mão vem antes de todas. Só sem nenhuma pasta nos filhos vale a da própria história.
+ */
+function reposOf(row: Row, c: CardContext): { repos: CardRepo[]; source: RepoFolderSource | null } {
+  const own = repoOf(row, c.repo);
+  let source = own.source;
+  let folders = own.folder ? [own.folder] : [];
+  if (row.item.source === 'azure' && isStoryType(row.item.type)) {
+    const count = new Map<string, number>();
+    for (const child of c.childrenOf.get(row.item.id) ?? []) {
+      const { folder } = repoOf(child, c.repo);
+      if (folder) count.set(folder, (count.get(folder) ?? 0) + 1);
+    }
+    const fromChildren = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([folder]) => folder);
+    if (source === 'manual') folders = [...new Set([...folders, ...fromChildren])];
+    else if (fromChildren.length) {
+      folders = fromChildren;
+      source = 'children';
+    }
+  }
+  return { repos: folders.map((folder) => ({ folder, path: c.repo.absPathByFolder.get(folder) ?? null })), source };
+}
+
 function toBoardCard(row: Row, c: CardContext): BoardCard {
   const { item, local } = row;
-  const repo = repoOf(row, c.repo);
+  const { repos, source: repoFolderSource } = reposOf(row, c);
   const parent = item.parentId ? c.byId.get(item.parentId) : undefined;
   return {
     id: item.id,
@@ -117,9 +143,10 @@ function toBoardCard(row: Row, c: CardContext): BoardCard {
     note: local?.note ?? null,
     inboxCount: local?.notesInbox?.length ?? 0,
     analysis: local?.analysis ?? null,
-    repoFolder: repo.folder,
-    repoFolderSource: repo.source,
-    repoPath: repo.folder ? (c.repo.absPathByFolder.get(repo.folder) ?? null) : null,
+    repos,
+    repoFolder: repos[0]?.folder ?? null,
+    repoFolderSource,
+    repoPath: repos[0]?.path ?? null,
     parent: parent ? link(parent.item) : null,
     children: [...(c.childrenOf.get(item.id) ?? [])].sort(childOrder).map(
       ({ item: child, local: childLocal }): ChildSummary => ({
@@ -220,15 +247,14 @@ function roomRank({ item, local }: Row): { tier: number; at: number } | null {
 export function boardSummaryParts(ctx: BoardCtx): Pick<BoardSummary, 'counts' | 'rooms' | 'lobby' | 'lastSyncAt'> {
   const c = loadCardContext(ctx);
   const counts: BoardSummary['counts'] = { todo: 0, doing: 0, review: 0, validation: 0, done: 0 };
-  const ranked: { row: Row; tier: number; at: number; path: string | null }[] = [];
+  const ranked: { row: Row; tier: number; at: number; paths: string[] }[] = [];
   for (const row of boardRows(c)) {
     // O que só aparece com filtro não está à vista no quadro: não conta.
     if (hiddenUnlessFiltered(row)) continue;
     counts[row.item.sourceStatus]++;
     const rank = roomRank(row);
     if (!rank) continue;
-    const folder = repoOf(row, c.repo).folder;
-    ranked.push({ row, ...rank, path: folder ? (c.repo.absPathByFolder.get(folder) ?? null) : null });
+    ranked.push({ row, ...rank, paths: reposOf(row, c).repos.flatMap((r) => (r.path ? [r.path] : [])) });
   }
   ranked.sort((a, b) => a.tier - b.tier || b.at - a.at || a.row.item.id.localeCompare(b.row.item.id));
 
@@ -241,10 +267,11 @@ export function boardSummaryParts(ctx: BoardCtx): Pick<BoardSummary, 'counts' | 
     claude: claudeStatusOf(local?.agent),
   });
   const rooms: BoardSummary['rooms'] = {};
-  for (const { row, path } of ranked) {
-    if (!path) continue;
-    const list = (rooms[path] ??= []);
-    if (list.length < BOARD_ROOM_MAX) list.push(roomCard(row));
+  for (const { row, paths } of ranked) {
+    for (const path of paths) {
+      const list = (rooms[path] ??= []);
+      if (list.length < BOARD_ROOM_MAX) list.push(roomCard(row));
+    }
   }
   // O último sync que deu certo, das fontes do núcleo (cards e MRs); as fontes dos plugins têm a etiqueta delas.
   const last = ctx.db.get<{ at: string | null }>("SELECT max(finished_at) AS at FROM sync_runs WHERE ok = 1 AND source NOT LIKE 'p:%'");
@@ -320,8 +347,10 @@ export interface FoundCard {
   sourceState: string;
   column: string;
   localStatus: LocalStatus;
+  /** A pasta principal do card; `repos` tem todas (uma história pode ter várias). */
   repoFolder: string | null;
   repoPath: string | null;
+  repos: CardRepo[];
   note: string | null;
 }
 
@@ -344,6 +373,7 @@ function cardView(ctx: BoardCtx, id: string): FoundCard | null {
     localStatus: c.local,
     repoFolder: c.repoFolder,
     repoPath: c.repoPath,
+    repos: c.repos,
     note: c.note,
   };
 }

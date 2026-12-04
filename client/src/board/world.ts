@@ -174,9 +174,9 @@ export function countsBar(counts: Readonly<Record<SourceStatus, number>>, width:
  * cuja pasta no disco é da sala (a mesma regra de matchRoomKeys); sem nenhum card assim, a pasta conhecida do quadro
  * (`repoFolders`) com que o caminho da sala termina. Lista vazia = a sala não é de nenhuma pasta do quadro.
  */
-export function roomFolders(cards: readonly Pick<BoardCard, 'repoFolder' | 'repoPath'>[], repoFolders: readonly string[], roomPath: string, roomPaths: readonly string[] = []): string[] {
+export function roomFolders(cards: readonly Pick<BoardCard, 'repos'>[], repoFolders: readonly string[], roomPath: string, roomPaths: readonly string[] = []): string[] {
   const byPath = new Map<string, string>();
-  for (const c of cards) if (c.repoPath && c.repoFolder && !byPath.has(c.repoPath)) byPath.set(c.repoPath, c.repoFolder);
+  for (const { folder, path } of cards.flatMap((c) => c.repos)) if (path && !byPath.has(path)) byPath.set(path, folder);
   const folders = [...new Set(matchRoomKeys(roomPath, [...byPath.keys()], roomPaths).map((key) => byPath.get(key)!))];
   if (folders.length) return folders;
   const room = normFolder(roomPath);

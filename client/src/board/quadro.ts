@@ -10,7 +10,7 @@ import { h, KeyedList, setAttr, setHidden, setText } from '../ui/dom';
 import { ICONS } from '../ui/icons';
 import { CardView, type CardActions, type CardMeta } from './card';
 import { FilterBar } from './filterbar';
-import { REPO_NONE, activeFilterCount, buildColumns, clearFilters, filterCards, idleDone, projectKey, visibleTotal, type BoardColumn } from './filters';
+import { activeFilterCount, buildColumns, clearFilters, filterCards, idleDone, projectKey, visibleTotal, type BoardColumn } from './filters';
 import { pixelFontSafe, sourceLabel } from './labels';
 import { NewCardButton } from './newcard';
 import { boardColor } from './palette';
@@ -307,11 +307,10 @@ export class QuadroTab implements BoardTab {
         url.setFilters({ project: only ? [] : [key] });
         ui.announce(only ? tr('Filtro de projeto removido') : tr('Filtrando por {0}', [name]));
       },
-      filterByRepo: (card) => {
-        const key = card.repoFolder ?? REPO_NONE;
-        const only = url.filters.repo.length === 1 && url.filters.repo[0] === key;
-        url.setFilters({ repo: only ? [] : [key] });
-        ui.announce(only ? tr('Filtro de pasta removido') : tr('Filtrando por {0}', [card.repoFolder ?? tr('sem repo')]));
+      filterByRepo: (folder) => {
+        const only = url.filters.repo.length === 1 && url.filters.repo[0] === folder;
+        url.setFilters({ repo: only ? [] : [folder] });
+        ui.announce(only ? tr('Filtro de pasta removido') : tr('Filtrando por {0}', [folder]));
       },
       setManualStatus: (card, label) => void this.save(card, { manualStatus: label }, label ? tr('{0}: status local {1}', [card.ref, label]) : tr('{0}: status local limpo', [card.ref])),
       setPinned: (card, pinned) => void this.save(card, { pinned }, pinned ? tr('{0} fixado', [card.ref]) : tr('{0} desafixado', [card.ref])),

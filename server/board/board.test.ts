@@ -7,6 +7,7 @@ import { boardSummaryParts, findCardResponse, getBoardCards, getItemDetails, ite
 import { clearAgentBadge, createLocalCard, patchItemLocal, setAgentBadge } from './cards';
 import { BoardError } from './ctx';
 import { addInboxEntry } from './notes';
+import { saveRepoRules } from './settings';
 import { createTestCtx } from './test-ctx';
 import { insertItem, insertRepo, TEST_CONFIG } from './test-items';
 
@@ -173,6 +174,42 @@ describe('getBoardCards', () => {
     expect(by.get('ado:2')).toMatchObject({ repoFolder: 'app', repoFolderSource: 'agent', repoPath: appPath });
     // A pasta escolhida que não está (mais) no disco fica sem caminho.
     expect(by.get('ado:3')).toMatchObject({ repoFolder: 'apagada', repoFolderSource: 'manual', repoPath: null });
+  });
+
+  it('a história tem a soma das pastas dos filhos, inclusive os de contexto', () => {
+    const ctx = newCtx();
+    const api = resolve(ROOT, 'api');
+    const web = resolve(ROOT, 'web');
+    insertRepo(ctx, 'api', api);
+    insertRepo(ctx, 'web', web);
+    saveRepoRules(ctx, [
+      { source: 'azure', match: '/^.back]/', folder: 'api' },
+      { source: 'azure', match: '/^.front]/', folder: 'web' },
+    ]);
+    insertItem(ctx, { id: 'ado:1', type: 'User Story', title: 'Cupom', sourceStatus: 'doing' });
+    insertItem(ctx, { id: 'ado:2', parentId: 'ado:1', context: true, title: '[Front] Tela' });
+    insertItem(ctx, { id: 'ado:3', parentId: 'ado:1', context: true, title: '[Back] Rota' });
+    insertItem(ctx, { id: 'ado:4', parentId: 'ado:1', context: true, title: '[BACK] Tabela' });
+    insertItem(ctx, { id: 'ado:5', parentId: 'ado:1', context: true, title: 'Sem pasta' });
+    // Sem pasta nos filhos, vale a da própria história.
+    insertItem(ctx, { id: 'ado:6', type: 'User Story', title: '[Front] Sozinha' });
+
+    const card = (id: string) => getBoardCards(ctx).cards.find((c) => c.id === id)!;
+    expect(card('ado:1')).toMatchObject({
+      repos: [{ folder: 'api', path: api }, { folder: 'web', path: web }],
+      repoFolder: 'api',
+      repoFolderSource: 'children',
+      repoPath: api,
+    });
+    expect(card('ado:6')).toMatchObject({ repos: [{ folder: 'web', path: web }], repoFolderSource: 'rule' });
+    // O card em andamento vai para o quadro da sala de cada pasta.
+    const { rooms } = boardSummaryParts(ctx);
+    expect(rooms[api]?.map((c) => c.id)).toContain('ado:1');
+    expect(rooms[web]?.map((c) => c.id)).toContain('ado:1');
+
+    // A escolhida à mão vira a principal, sem tirar as dos filhos.
+    patchItemLocal(ctx, 'ado:1', { repoFolder: 'web' });
+    expect(card('ado:1')).toMatchObject({ repos: [{ folder: 'web' }, { folder: 'api' }], repoFolder: 'web', repoFolderSource: 'manual' });
   });
 
   it('leva os dados locais para o card: nota, fixado, status manual, caixa e checklist', () => {
@@ -366,6 +403,7 @@ describe('findCardResponse', () => {
         localStatus: { claude: 'working', claudeTaskId: 't1', agent: badge('working'), manual: null },
         repoFolder: 'loja-web',
         repoPath: path,
+        repos: [{ folder: 'loja-web', path }],
         note: 'Notas:\n- começou',
       },
       // Card local: não há o que ler na fonte.

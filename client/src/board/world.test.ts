@@ -140,11 +140,11 @@ describe('countsBar', () => {
 
 describe('roomFolders', () => {
   const cards = [
-    { repoFolder: 'acme/web', repoPath: 'C:/code/acme/web' },
-    { repoFolder: 'acme/web', repoPath: 'C:/code/acme/web' },
-    { repoFolder: 'acme/api', repoPath: 'C:/code/acme/api' },
-    { repoFolder: 'acme/app', repoPath: null },
-    { repoFolder: null, repoPath: null },
+    { repos: [{ folder: 'acme/web', path: 'C:/code/acme/web' }] },
+    // Uma história com as pastas dos filhos.
+    { repos: [{ folder: 'acme/web', path: 'C:/code/acme/web' }, { folder: 'acme/api', path: 'C:/code/acme/api' }] },
+    { repos: [{ folder: 'acme/app', path: null }] },
+    { repos: [] },
   ];
   const known = ['acme/api', 'acme/app', 'acme/web', 'app'];
 

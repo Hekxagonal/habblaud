@@ -2,7 +2,7 @@
 // Ana Souza e Bruno Lima, gitlab.example.com) e mora na memória da página: nada vai ao servidor. Os cards cobrem cada
 // estado visual (as três fontes, as cinco colunas, história com e sem filhos, os selos do agente, status manual,
 // fixado, anotações, prioridade, checklist, estado sem mapa, sem pasta) e um plugin pequeno usa todos os pontos da API.
-import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
+import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type CardRepo, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
 import type { BoardClientPlugin, BoardClientPluginFactory } from '../../../shared/board-plugin';
 import type { BoardApi, NewLocalCard } from './api';
 import { MOCK_IRIS_NOTE, mockItemDetails, mockItemSource } from './modal-mock';
@@ -26,6 +26,8 @@ function local(claude: ClaudeStatus | null = null, manual: string | null = null,
 }
 
 type Seed = Partial<BoardCard> & Pick<BoardCard, 'ref' | 'title' | 'type' | 'sourceState' | 'sourceStatus'> & { n: number | string; hours?: number; minutes?: number };
+
+const mockRepos = (...folders: (string | null)[]): CardRepo[] => folders.flatMap((folder) => (folder ? [{ folder, path: `${REPOS_ROOT}/${folder}` }] : []));
 
 /** Monta um card inteiro a partir do que muda de um para o outro. */
 function make(now: number, source: BoardSource, project: string, projectShort: string, s: Seed): BoardCard {
@@ -55,6 +57,7 @@ function make(now: number, source: BoardSource, project: string, projectShort: s
     note: null,
     inboxCount: 0,
     analysis: null,
+    repos: mockRepos(repoFolder),
     repoFolderSource: repoFolder ? 'remote' : null,
     repoPath: repoFolder ? `${REPOS_ROOT}/${repoFolder}` : null,
     parent: null,
@@ -90,6 +93,8 @@ export function mockCards(now: number): BoardCard[] {
     tags: ['checkout', 'conversão'],
     iteration: 'Sprint 31',
     repoFolder: 'loja/web',
+    repoFolderSource: 'children',
+    repos: mockRepos('loja/web', 'loja/api'),
     hours: 3,
     minutes: 150,
     children: [
@@ -396,6 +401,7 @@ export class MockApi implements BoardApi {
     if (patch.pinned !== undefined) next.pinned = patch.pinned;
     if (patch.note !== undefined) next.note = patch.note;
     if (patch.repoFolder !== undefined) {
+      next.repos = mockRepos(patch.repoFolder);
       next.repoFolder = patch.repoFolder;
       next.repoFolderSource = patch.repoFolder ? 'manual' : null;
       next.repoPath = patch.repoFolder ? `${REPOS_ROOT}/${patch.repoFolder}` : null;
@@ -539,7 +545,7 @@ export class MockApi implements BoardApi {
     const doing = cards.filter((c) => c.sourceStatus === 'doing');
     const room = (c: BoardCard) => ({ id: c.id, ref: c.ref, title: c.title, source: c.source, sourceStatus: c.sourceStatus, claude: c.local.claude });
     const rooms: BoardSummary['rooms'] = {};
-    for (const c of doing) if (c.repoPath) (rooms[c.repoPath] ??= []).length < 3 && rooms[c.repoPath].push(room(c));
+    for (const c of doing) for (const { path } of c.repos) if (path) (rooms[path] ??= []).length < 3 && rooms[path].push(room(c));
     return {
       rev: this.rev,
       syncing: this.syncing.length > 0,

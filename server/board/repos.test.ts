@@ -1,7 +1,7 @@
 // Fork (Board): as pastas locais: a chave dos remotos, a varredura de `reposRoot` (com o git de mentira) e a escolha
 // da pasta de cada card.
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../test/fixtures';
 import { refreshRepoData } from './repos-sync';
@@ -129,6 +129,24 @@ describe('scanRepos', () => {
     ctx.setConfig({ reposRoot: dir, reposScanDepth: 5 });
     expect((await scanRepos(ctx)).count).toBe(4);
     expect(ctx.db.all<{ folder: string }>('SELECT folder FROM repos ORDER BY folder').map((r) => r.folder)).toEqual(['acme/loja-api', 'acme/loja-web', 'fundo/a/b/c/d', 'solto']);
+  });
+
+  it('extraRepos: checkouts fora de reposRoot, pelo nome da pasta', async () => {
+    const dir = root();
+    const fora = tempDir();
+    try {
+      for (const repo of ['app', 'solto']) mkdirSync(join(fora.dir, repo, '.git'), { recursive: true });
+      const extraRepos = ['app', 'solto', 'nao-existe'].map((d) => join(fora.dir, d));
+      const ctx = createTestCtx({ config: { reposRoot: dir, extraRepos: [...extraRepos, join(dir, 'acme', 'loja-web')] }, cli: git });
+      expect((await scanRepos(ctx)).count).toBe(5);
+      const repos = loadRepoContext(ctx).absPathByFolder;
+      expect(repos.get('app')).toBe(join(fora.dir, 'app'));
+      // Já há um "solto" no reposRoot: este fica com o caminho inteiro.
+      expect(repos.get('solto')).toBe(join(dir, 'solto'));
+      expect(repos.get(join(fora.dir, 'solto').split(sep).join('/'))).toBe(join(fora.dir, 'solto'));
+    } finally {
+      fora.cleanup();
+    }
   });
 
   it('loadRepoContext e as configurações leem o que a varredura achou', async () => {

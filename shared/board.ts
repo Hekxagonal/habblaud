@@ -62,7 +62,20 @@ export interface LocalStatus {
  */
 export type Role = string;
 
-export type RepoFolderSource = 'manual' | 'remote' | 'link' | 'rule' | 'agent';
+export type RepoFolderSource = 'manual' | 'remote' | 'link' | 'rule' | 'agent' | 'children';
+
+/** Uma pasta de código de um card. `path`: o caminho absoluto; null se a pasta não está (mais) no disco. */
+export interface CardRepo {
+  folder: string;
+  path: string | null;
+}
+
+const STORY_TYPES = new Set(['user story', 'product backlog item']);
+
+/** Tipos do Azure que são histórias: aparecem no quadro com os filhos dentro. */
+export function isStoryType(type: string): boolean {
+  return STORY_TYPES.has(type.trim().toLowerCase());
+}
 
 /** Um card como a fonte devolve, já normalizado (server/board/sources/). */
 export interface NormalizedItem {
@@ -148,10 +161,12 @@ export interface BoardCard {
   note: string | null;
   inboxCount: number;
   analysis: CardAnalysis | null;
-  /** Pasta do código, relativa a reposRoot ("cultbr/gestao-frontend"). */
+  /** Todas as pastas do código do card, a principal primeiro. Só uma história tem mais de uma: as dos filhos dela. */
+  repos: CardRepo[];
+  /** A pasta principal (a primeira de `repos`), relativa a reposRoot ("cultbr/gestao-frontend"). */
   repoFolder: string | null;
   repoFolderSource: RepoFolderSource | null;
-  /** Caminho absoluto; null se a pasta não está (mais) no disco. */
+  /** Caminho absoluto da pasta principal; null se ela não está (mais) no disco. */
   repoPath: string | null;
   parent: CardLink | null;
   children: ChildSummary[];

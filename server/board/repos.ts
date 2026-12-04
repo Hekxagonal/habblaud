@@ -77,6 +77,24 @@ function findRepoDirs(root: string, depth: number): string[] {
 
 export const toFolder = (root: string, abs: string): string => path.relative(root, abs).split(path.sep).join('/');
 
+/**
+ * Os checkouts de fora de `reposRoot` (`extraRepos`) que existem: o nome é o da própria pasta ("C:/app" -> "app") ou,
+ * se já há uma pasta com esse nome, o caminho inteiro.
+ */
+function extraRepoDirs(extra: readonly string[], found: readonly { folder: string; abs: string }[]): { folder: string; abs: string }[] {
+  const out: { folder: string; abs: string }[] = [];
+  const known = new Set(found.map((d) => d.abs));
+  const taken = new Set(found.map((d) => d.folder.toLowerCase()));
+  for (const abs of extra) {
+    if (known.has(abs) || !existsSync(path.join(abs, '.git'))) continue;
+    const name = path.basename(abs);
+    const folder = taken.has(name.toLowerCase()) ? abs.split(path.sep).join('/') : name;
+    taken.add(folder.toLowerCase());
+    out.push({ folder, abs });
+  }
+  return out;
+}
+
 export interface ScanResult {
   /** '' sem `reposRoot` configurado. */
   root: string;
@@ -95,7 +113,7 @@ export interface RepoRow {
 /** Quantos `git remote get-url` rodam ao mesmo tempo. */
 const SCAN_CONCURRENCY = 8;
 
-/** Varre `reposRoot` de novo e troca a tabela `repos`. Sem `reposRoot`, a tabela fica vazia. */
+/** Varre `reposRoot` (e confere os `extraRepos`) de novo e troca a tabela `repos`. Sem `reposRoot`, a tabela fica vazia. */
 export async function scanRepos(ctx: BoardCtx): Promise<ScanResult> {
   const config = ctx.config();
   const root = config.reposRoot;
@@ -103,7 +121,8 @@ export async function scanRepos(ctx: BoardCtx): Promise<ScanResult> {
     ctx.db.run('DELETE FROM repos');
     return { root: '', count: 0, withRemote: 0 };
   }
-  const dirs = findRepoDirs(root, config.reposScanDepth);
+  const inRoot = findRepoDirs(root, config.reposScanDepth).map((abs) => ({ folder: toFolder(root, abs), abs }));
+  const dirs = [...inRoot, ...extraRepoDirs(config.extraRepos, inRoot)];
   const now = ctx.now().toISOString();
 
   const rows: RepoRow[] = new Array<RepoRow>(dirs.length);
@@ -111,14 +130,14 @@ export async function scanRepos(ctx: BoardCtx): Promise<ScanResult> {
   await Promise.all(
     Array.from({ length: Math.min(SCAN_CONCURRENCY, dirs.length) }, async () => {
       for (let i = next++; i < dirs.length; i = next++) {
-        const abs = dirs[i]!;
+        const { folder, abs } = dirs[i]!;
         let remoteUrl: string | null = null;
         try {
           remoteUrl = (await ctx.cli.run('git', ['-C', abs, 'remote', 'get-url', 'origin'], { timeoutMs: 10_000 })).trim() || null;
         } catch {
           // Sem "origin" (repositório só local): entra na lista mesmo assim, para a escolha à mão.
         }
-        rows[i] = { folder: toFolder(root, abs), abs_path: abs, remote_url: remoteUrl, remote_key: normalizeRemote(remoteUrl), scanned_at: now };
+        rows[i] = { folder, abs_path: abs, remote_url: remoteUrl, remote_key: normalizeRemote(remoteUrl), scanned_at: now };
       }
     }),
   );

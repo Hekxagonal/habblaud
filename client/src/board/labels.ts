@@ -55,12 +55,7 @@ export function displaySourceState(state: string): string {
   return state.split('::').pop() ?? state;
 }
 
-const STORY_TYPES = new Set(['user story', 'product backlog item']);
-
-/** Tipos do Azure que são histórias: aparecem no quadro com os filhos dentro. */
-export function isStoryType(type: string): boolean {
-  return STORY_TYPES.has(type.trim().toLowerCase());
-}
+export { isStoryType } from '../../../shared/board';
 
 /**
  * O papel como aparece no card. "assignee" não aparece (é o caso comum); os papéis de `azure.identityFields` usam o
@@ -110,6 +105,8 @@ export function repoSourceLabel(source: RepoFolderSource | null): string {
       return tr('por regra');
     case 'agent':
       return tr('pasta usada pelo agente');
+    case 'children':
+      return tr('pelos filhos da história');
     default:
       return '';
   }

@@ -110,6 +110,7 @@ export const BOARD_EN: Readonly<Record<string, string>> = {
   "pelo remote do git": "from the git remote",
   "por link de commit ou PR no card": "from a commit or PR link on the card",
   "por regra": "by rule",
+  "pelos filhos da história": "from the story's children",
   "pasta usada pelo agente": "folder used by the agent",
   "Análise interrompida: peça de novo": "Analysis interrupted: ask again",
   "Iris analisando…": "Iris is analyzing…",

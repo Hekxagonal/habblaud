@@ -612,7 +612,7 @@ export class CardModal {
     const board = this.deps.store.board;
     const out: Built[] = [heading(tr('Só aqui'))];
     out.push(h('p', { class: 'bd-cm__muted', text: tr('Estes dados ficam só no quadro: nada daqui vai para a fonte.') }));
-    const folderHint = card.repoFolder ? [repoSourceLabel(card.repoFolderSource), card.repoPath ?? tr('Pasta não encontrada no disco')].filter(Boolean).join(' · ') : tr('Sem pasta: escolha uma, ou crie uma regra em Configurações.');
+    const folderHint = card.repoFolder ? [repoSourceLabel(card.repoFolderSource), card.repos.length > 1 ? card.repos.map((r) => r.folder).join(', ') : (card.repoPath ?? tr('Pasta não encontrada no disco'))].filter(Boolean).join(' · ') : tr('Sem pasta: escolha uma, ou crie uma regra em Configurações.');
 
     if (!canWrite) {
       const dl = h('dl', { class: 'bd-cm-data' });

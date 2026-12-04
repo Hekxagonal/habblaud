@@ -32,7 +32,7 @@ export interface CardMeta {
 /** O que o card pede para a tela fazer. */
 export interface CardActions {
   filterByProject(card: BoardCard): void;
-  filterByRepo(card: BoardCard): void;
+  filterByRepo(folder: string): void;
   setManualStatus(card: BoardCard, label: string | null): void;
   setPinned(card: BoardCard, pinned: boolean): void;
   setRepoFolder(card: BoardCard, folder: string | null): void;
@@ -159,23 +159,25 @@ export class CardView {
 
     // --- a pasta do código, os papéis e quem criou
     const where = h('div', { class: 'bd-card__row bd-card__where' });
-    if (card.repoFolder) {
-      const missing = !card.repoPath;
-      const hint = [repoSourceLabel(card.repoFolderSource), missing ? tr('a pasta não está no disco') : ''].filter(Boolean).join('; ');
-      const opts = { text: card.repoFolder, color: missing ? 'orange' : 'gray', icon: BOARD_ICONS.folder, hint: hint || undefined, class: 'bd-tag--folder' } as const;
+    for (const [i, { folder, path }] of card.repos.entries()) {
+      // Depois da principal, só há as pastas dos filhos da história.
+      const source = i === 0 ? card.repoFolderSource : 'children';
+      const hint = [repoSourceLabel(source), path ? '' : tr('a pasta não está no disco')].filter(Boolean).join('; ');
+      const opts = { text: folder, color: path ? 'gray' : 'orange', icon: BOARD_ICONS.folder, hint: hint || undefined, class: 'bd-tag--folder' } as const;
       if (actions) {
-        const btn = tagButton(opts, () => actions.filterByRepo(card));
-        btn.dataset.focus = 'folder';
-        btn.setAttribute('aria-label', tr('Filtrar pela pasta {0}', [card.repoFolder]));
+        const btn = tagButton(opts, () => actions.filterByRepo(folder));
+        btn.dataset.focus = i === 0 ? 'folder' : `folder-${i}`;
+        btn.setAttribute('aria-label', tr('Filtrar pela pasta {0}', [folder]));
         where.append(btn);
       } else where.append(tag(opts));
-    } else if (actions && canWrite) {
+    }
+    if (!card.repos.length && actions && canWrite) {
       const btn = tagButton({ text: tr('sem repo'), dashed: true, icon: BOARD_ICONS.folder, class: 'bd-tag--folder' }, () => this.openFolderPicker(btn, card, actions));
       btn.dataset.focus = 'folder';
       btn.setAttribute('aria-haspopup', 'listbox');
       btn.setAttribute('aria-label', tr('Sem repo: escolher a pasta do código de {0}', [card.ref]));
       where.append(btn);
-    } else {
+    } else if (!card.repos.length) {
       where.append(tag({ text: tr('sem repo'), dashed: true, icon: BOARD_ICONS.folder, class: 'bd-tag--folder' }));
     }
     if (card.createdByClaude) where.append(tag({ text: tr('criado por agente'), color: 'blue' }));

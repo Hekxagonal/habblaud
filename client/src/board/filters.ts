@@ -131,6 +131,9 @@ export function visibleTotal(cards: readonly BoardCard[], f: BoardFilters, idle?
   return cards.filter((c) => !hidden(c)).length;
 }
 
+/** As pastas do card para o filtro: uma história está em cada uma das pastas dos filhos dela. */
+const repoKeys = (c: BoardCard): string[] => (c.repos.length ? c.repos.map((r) => r.folder) : [REPO_NONE]);
+
 export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?: (card: BoardCard) => boolean): BoardCard[] {
   const q = f.q.trim().toLowerCase();
   const hidden = viewHider(cards, f, idle);
@@ -138,7 +141,7 @@ export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?:
     if (hidden(c)) return false;
     if (f.pinned && !c.pinned) return false;
     if (q) {
-      const haystack = [c.title, c.ref, c.project, c.projectShort, c.type, c.sourceState, c.local.manual, c.repoFolder, ...c.tags].filter(Boolean).join(' ').toLowerCase();
+      const haystack = [c.title, c.ref, c.project, c.projectShort, c.type, c.sourceState, c.local.manual, ...c.repos.map((r) => r.folder), ...c.tags].filter(Boolean).join(' ').toLowerCase();
       if (!haystack.includes(q)) return false;
     }
     return (
@@ -148,7 +151,7 @@ export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?:
       anyOf(f.priority, c.priority ?? 0) &&
       (f.role.length === 0 || c.roles.some((r) => f.role.includes(r))) &&
       anyOf(f.state, stateKey(c)) &&
-      anyOf(f.repo, c.repoFolder ?? REPO_NONE) &&
+      (f.repo.length === 0 || repoKeys(c).some((k) => f.repo.includes(k))) &&
       (f.local.length === 0 || localKeys(c).some((k) => f.local.includes(k)))
     );
   });
@@ -282,7 +285,7 @@ export function filterOptions(cards: readonly BoardCard[], localStatusOptions: r
   const types = [...new Set(cards.map((c) => c.type).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const manual = localStatusOptions.map((o) => o.label);
   for (const c of cards) if (c.local.manual && !manual.includes(c.local.manual)) manual.push(c.local.manual);
-  const folders = [...new Set(cards.flatMap((c) => (c.repoFolder ? [c.repoFolder] : [])))].sort((a, b) => a.localeCompare(b));
+  const folders = [...new Set(cards.flatMap((c) => c.repos.map((r) => r.folder)))].sort((a, b) => a.localeCompare(b));
   // Os papéis fixos primeiro; depois os do board.json (e os que só existem nos cards).
   const roles = [...FIXED_ROLES];
   for (const r of [...Object.keys(roleLabels), ...cards.flatMap((c) => c.roles)]) if (!roles.includes(r)) roles.push(r);

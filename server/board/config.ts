@@ -53,6 +53,8 @@ export interface BoardConfig {
   mergeRequestDays: number;
   /** Pasta com os checkouts locais; cada card ganha a pasta onde o código dele está. */
   reposRoot: string | null;
+  /** Checkouts fora de `reposRoot` (caminhos absolutos). */
+  extraRepos: string[];
   reposScanDepth: number;
   /** Seções dos plugins: {"<id>": {"enabled": true, ...}}. */
   plugins: Record<string, { enabled: boolean; config: Record<string, unknown> }>;
@@ -197,6 +199,12 @@ function parsePlugins(raw: unknown): BoardConfig['plugins'] {
   return out;
 }
 
+function parseExtraRepos(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new BoardConfigError('board.json: extraRepos tem que ser uma lista de pastas');
+  return [...new Set(raw.map((dir, i) => resolve(str(dir, `extraRepos[${i}]`))))];
+}
+
 /** Valida o conteúdo do board.json (já lido como JSON). Lança BoardConfigError com o campo errado. */
 export function parseBoardConfig(raw: unknown): BoardConfig {
   if (!isObj(raw)) throw new BoardConfigError('board.json tem que ser um objeto');
@@ -207,6 +215,7 @@ export function parseBoardConfig(raw: unknown): BoardConfig {
     doneWindowDays: posInt(raw.doneWindowDays, 14, 'doneWindowDays', 3650),
     mergeRequestDays: posInt(raw.mergeRequestDays, 30, 'mergeRequestDays', 3650),
     reposRoot: reposRoot ? resolve(reposRoot) : null,
+    extraRepos: parseExtraRepos(raw.extraRepos),
     reposScanDepth: posInt(raw.reposScanDepth, 3, 'reposScanDepth', 6),
     plugins: parsePlugins(raw.plugins),
   };

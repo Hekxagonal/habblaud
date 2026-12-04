@@ -738,6 +738,7 @@ export class SettingsTab implements BoardTab {
     const folders: PickOption[] = d.repos.map((r) => ({ value: r.folder, label: r.folder }));
     const out: Built[] = [heading(tr('Pastas do código'))];
     out.push(para(tr('A pasta de cada card é achada pelo remote do git ou por um link de commit no card. Quando isso não basta, uma regra resolve: se o título ou as tags do card têm o trecho, a pasta é a da regra. Vale a primeira que servir. Um trecho entre barras, como /api|backend/, é uma expressão regular.')));
+    out.push(para(tr('Uma história (User Story) tem as pastas de todos os filhos dela e aparece no filtro de cada uma.')));
     const list = h('div', { class: 'bd-cfg-rows' });
     rules.forEach((rule, i) => {
       const source = this.pick({
