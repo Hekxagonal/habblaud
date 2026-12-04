@@ -308,6 +308,25 @@
   text-overflow: ellipsis;
 }
 
+/* Fork (Board): a tarefa com o card em papel do quadro (profile.ts); o agente e a nota ficam embaixo dele */
+.iris-tasks__item.has-paper {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 8px;
+  border: 0;
+  background: none;
+}
+
+.iris-tasks__item.has-paper > .iris-tasks__foot {
+  order: 1;
+}
+
+.iris-tasks__item.has-paper > .iris-tasks__head,
+.iris-tasks__item.has-paper > .iris-tasks__card,
+.iris-tasks__item:not(.has-paper) > .bd-office {
+  display: none;
+}
+
 /* conversa */
 .iris-chat {
   max-height: min(380px, 48vh);

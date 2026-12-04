@@ -41,7 +41,7 @@ import { moodLabel } from './panel';
 import { createIrisMark, IRIS_AVATAR, irisDotStatus } from './side';
 import './iris.css';
 // Fork (Board): com o quadro de cards nesta página, o link do perfil abre o quadro daqui (client/src/board/world-bus.ts).
-import { boardOffice } from '../../board/world-bus';
+import { boardOffice, type OfficeCardView } from '../../board/world-bus';
 
 export const IRIS_MESSAGES_URL = '/api/iris/messages';
 export const IRIS_PROFILE_URL = '/api/iris/profile';
@@ -202,6 +202,9 @@ interface TaskRow {
   task: IrisTask;
   agent: AgentInfo | undefined;
 }
+
+/** Fork (Board): o card em papel de cada tarefa da lista (board/office-card.ts). */
+const taskPapers = new WeakMap<HTMLElement, OfficeCardView>();
 
 // ---------------------------------------------------------------- o perfil
 
@@ -755,6 +758,16 @@ export class IrisProfileView {
     setText(title, t.title);
     setTitle(title, t.title);
     const c = t.card;
+    // Fork (Board): com o quadro nesta página, o card em papel fica no lugar do título e do link
+    let paper = taskPapers.get(li);
+    if (c && !paper) {
+      paper = boardOffice.createCard() ?? undefined;
+      if (paper) {
+        taskPapers.set(li, paper);
+        li.append(paper.el);
+      }
+    }
+    li.classList.toggle('has-paper', !!c && boardOffice.available() && !!paper?.render(c.id));
     setHidden(card, !c || c.title === t.title);
     setText(card, c?.title ?? '');
     setAttr(card, 'href', c?.url ?? null);
