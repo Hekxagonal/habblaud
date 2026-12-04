@@ -85,18 +85,27 @@ export function placeBoard(area: AreaLayout, prefer: { x: number; y: number }): 
   else for (let x = rect.x; x < rect.x + rect.w; x++) if (grid.walkable(x, rect.y + rect.h - 1)) starts.push([x, rect.y + rect.h - 1]);
   const targets: Array<[number, number]> = area.spots.map((s) => [s.tx, s.ty]);
 
-  let best: { x: number; y: number } | null = null;
-  let bestD = Infinity;
-  for (let y = rect.y + 3; y <= rect.y + rect.h - 3; y++) {
-    for (let x = rect.x + 1; x <= rect.x + rect.w - 3; x++) {
-      if (!clear(x, y) || !clear(x + 1, y) || !clear(x, y + 1) || !clear(x + 1, y + 1)) continue;
-      const d = Math.abs(x + 0.5 - prefer.x) + Math.abs(y - prefer.y);
-      if (d >= bestD) continue;
-      if (!reachable(area, x, y, starts, [...targets, [x, y + 1], [x + 1, y + 1]])) continue;
-      best = { x, y };
-      bestD = d;
+  // Fork (Board): com a porta em cima (salas do sul), as colunas dela são o caminho de quem entra
+  const inPath = (x: number): boolean => !!door && door.y === rect.y && x + 1 >= door.x && x < door.x + door.w;
+
+  const nearest = (y0: number, y1: number, ok: (x: number, y: number) => boolean): { x: number; y: number } | null => {
+    let found: { x: number; y: number } | null = null;
+    let foundD = Infinity;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = rect.x + 1; x <= rect.x + rect.w - 3; x++) {
+        if (!ok(x, y) || !clear(x, y) || !clear(x + 1, y) || !clear(x, y + 1) || !clear(x + 1, y + 1)) continue;
+        const d = Math.abs(x + 0.5 - prefer.x) + Math.abs(y - prefer.y);
+        if (d >= foundD) continue;
+        if (!reachable(area, x, y, starts, [...targets, [x, y + 1], [x + 1, y + 1]])) continue;
+        found = { x, y };
+        foundD = d;
+      }
     }
-  }
+    return found;
+  };
+  let best = nearest(rect.y + 3, rect.y + rect.h - 3, () => true);
+  // Fork (Board): caiu na frente da porta (a mesa de reunião ocupa o canto preferido): vai para o lado, junto à parede
+  if (best && inPath(best.x)) best = nearest(rect.y + 2, rect.y + 2, (x) => !inPath(x)) ?? best;
   if (!best) return area;
   const id = `${area.id}#iris:board`;
   const spots: SpotDef[] = [0, 1].map((i) => ({

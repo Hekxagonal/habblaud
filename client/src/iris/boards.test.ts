@@ -177,6 +177,18 @@ describe('quadros de cards: lugar', () => {
     }
   });
 
+  it('com a porta em cima, o quadro não fica no caminho de quem entra', () => {
+    for (let i = 0; i < 200; i++) {
+      for (let slot = 0; slot < 4; slot++) {
+        const base = layoutProjectRoom({ id: `/p/${i}`, slot, seed: (i * 7919 + 13) >>> 0 }, theme);
+        if (base.side !== 'south') continue;
+        const board = boardOf(placeBoard(base, roomBoardPrefer(base)))!;
+        const door = base.door!;
+        expect(board.tx + 2 <= door.x || board.tx >= door.x + door.w, `seed ${i} slot ${slot}`).toBe(true);
+      }
+    }
+  });
+
   it('a recepção ganha o quadro perto do balcão', () => {
     const reception = coreAreas().find((a) => a.id === RECEPTION_ID)!;
     const area = placeBoard(reception, receptionBoardPrefer(reception));
