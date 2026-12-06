@@ -9,6 +9,7 @@ import type { ItemSourceResponse } from '../../shared/board';
 import { getItem, type ItemRow } from './cards';
 import { BoardError, type BoardCtx } from './ctx';
 import { json, type BoardDb } from './db';
+import { azureMarkdown } from './rich-text';
 import { fetchSourceDetails, type SourceDetails } from './source-details';
 
 export interface CachedDetails {
@@ -111,7 +112,7 @@ export async function itemSourceResponse(ctx: BoardCtx, id: string, opts: { refr
   if (!got) return { available: false, reason: 'Card local: não tem comentários nem vínculos numa fonte.' };
   return {
     available: true,
-    comments: got.details.comments,
+    comments: got.details.comments.map((c) => (item.source === 'azure' && c.format === 'markdown' ? { ...c, content: azureMarkdown(c.content) } : c)),
     links: got.details.links,
     fetchedAt: got.fetchedAt,
     cached: got.cached,

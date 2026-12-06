@@ -21,7 +21,7 @@ import { findCard, isCreatedByClaude, listCardRows, toCardRow, type CardDbRow, t
 import { BoardError, type BoardCtx } from './ctx';
 import { STATUS_LABEL } from './labels';
 import { loadRepoContext, resolveRepoFolder, workLabelFolders, type RepoContext } from './repos';
-import { looksLikeHtml } from './rich-text';
+import { azureMarkdown, looksLikeHtml } from './rich-text';
 import { getLocalStatusOptions } from './settings';
 import { getSourceDetails, sourceUnavailable } from './source-cache';
 import { detailsForAgents, fetchDetailsByUrl, type AgentDetails } from './source-details';
@@ -305,7 +305,8 @@ function detailSections(item: ItemRow): DetailSection[] {
       if (typeof content !== 'string' || !content.trim()) return [];
       const format = formats[field];
       const declared = typeof format === 'string' ? format.toLowerCase() : undefined;
-      return [{ title, format: declared === 'markdown' || (!declared && !looksLikeHtml(content)) ? 'markdown' : 'html', content }];
+      const markdown = declared === 'markdown' || (!declared && !looksLikeHtml(content));
+      return [markdown ? { title, format: 'markdown', content: azureMarkdown(content) } : { title, format: 'html', content }];
     });
   }
   if (item.source === 'gitlab' && typeof raw.description === 'string' && raw.description.trim()) {

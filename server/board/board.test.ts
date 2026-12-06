@@ -348,6 +348,12 @@ describe('getItemDetails', () => {
     expect(getItemDetails(ctx, 'local:abc123')?.sections).toEqual([]);
   });
 
+  it('desfaz o escape do Azure no Markdown dentro de código e nas citações', () => {
+    const ctx = newCtx();
+    insertItem(ctx, { id: 'ado:3', raw: { fields: { 'System.Description': '&gt; &quot;aviso&quot;\n\n`&quot;x&quot;` e &lt;b&gt;\n\n```\n{ &quot;a&quot;: 1 }\n```' } } });
+    expect(getItemDetails(ctx, 'ado:3')?.sections[0].content).toBe('> &quot;aviso&quot;\n\n`"x"` e &lt;b&gt;\n\n```\n{ "a": 1 }\n```');
+  });
+
   it('traz as datas, a caixa de anotações e os cards que já saíram do quadro', () => {
     const ctx = newCtx();
     insertItem(ctx, { id: 'ado:1', missingSince: '2026-03-10T00:00:00.000Z', createdAt: '2026-02-01T00:00:00.000Z' });

@@ -6,6 +6,7 @@
 //
 // `markdownToSafe` é puro (testado em richtext.test.ts). Trechos de HTML no meio do Markdown (o GitLab deixa) passam
 // pelo mesmo limpador de HTML.
+import { decodeEntities } from '../../../shared/entities';
 import { tokenizeBlocks, tokenizeInline, type MdInline, type MdListItem } from '../ui/markdown';
 import { link, renderSafe, safeUrl, sanitizeHtml, type SafeNode, type SanitizeOptions } from './sanitize';
 
@@ -24,8 +25,9 @@ const URL_RE = /<(https?:\/\/[^\s<>]+)>|https?:\/\/[^\s<>()[\]"'`]+/g;
 /** Pontuação que fecha a frase e não faz parte do endereço. */
 const TRAILING_RE = /[.,;:!?…]+$/;
 
-/** Texto corrido: quebras de linha viram <br> e os endereços viram links. */
-function plainRun(value: string): SafeNode[] {
+/** Texto corrido: as entidades ("&quot;") viram o caractere, as quebras de linha viram <br> e os endereços viram links. */
+function plainRun(source: string): SafeNode[] {
+  const value = decodeEntities(source);
   const out: SafeNode[] = [];
   const pushText = (chunk: string) => {
     const lines = chunk.split('\n');
@@ -64,9 +66,9 @@ function textRun(value: string, opts: RichOptions): SafeNode[] {
 /** O rótulo de um link: com negrito, itálico e código, mas sem link dentro de link. */
 function labelNodes(tokens: readonly MdInline[]): SafeNode[] {
   return tokens.map((t): SafeNode => {
-    if (t.type === 'text') return text(t.text);
+    if (t.type === 'text') return text(decodeEntities(t.text));
     if (t.type === 'code') return el('code', [text(t.text)]);
-    if (t.type === 'link') return text(t.text || t.href);
+    if (t.type === 'link') return text(decodeEntities(t.text || t.href));
     return el(t.type, labelNodes(t.children));
   });
 }
@@ -97,12 +99,12 @@ function inlineNodes(tokens: readonly MdInline[], opts: RichOptions): SafeNode[]
         const isImage = pendingText.endsWith('!');
         if (isImage) pendingText = pendingText.slice(0, -1);
         flush();
-        const href = safeUrl(t.href, opts.base);
+        const href = safeUrl(decodeEntities(t.href), opts.base);
         const imageLabel = opts.imageLabel ?? 'imagem';
         const label = isImage ? (t.text.trim() ? `${imageLabel}: ${t.text.trim()}` : imageLabel) : t.text || t.href;
-        if (isImage && !(href && /^https?:/.test(href))) out.push(text(`[${label}]`));
-        else if (href) out.push(link(href, isImage ? [text(label)] : labelNodes(tokenizeInline(label))));
-        else out.push(text(label));
+        if (isImage && !(href && /^https?:/.test(href))) out.push(text(`[${decodeEntities(label)}]`));
+        else if (href) out.push(link(href, isImage ? [text(decodeEntities(label))] : labelNodes(tokenizeInline(label))));
+        else out.push(text(decodeEntities(label)));
         break;
       }
     }

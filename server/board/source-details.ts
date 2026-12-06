@@ -2,6 +2,7 @@
 // guardados em item_source_cache (server/board/source-cache.ts) e só são lidos de novo quando o card muda lá. Usado por
 // GET /api/board/cards/find (sessões de agente, a Iris) e GET /api/board/items/:id/source (o modal).
 import type { SourceComment, SourceLink } from '../../shared/board';
+import { decodeEntities } from '../../shared/entities';
 import type { ItemRow } from './cards';
 import type { JiraConfig } from './config';
 import { asArr, asNum, asObj, asStr, isObj, type BoardCtx } from './ctx';
@@ -22,10 +23,6 @@ export interface SourceDetails {
   links: SourceLink[];
   note?: string;
 }
-
-const ENTITIES: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-
-const decodeEntities = (text: string): string => text.replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e.toLowerCase()] ?? e);
 
 /**
  * Texto rico do Azure DevOps -> texto simples (mantém as quebras de linha e os marcadores de lista). Os campos em

@@ -82,6 +82,13 @@ describe('markdownToSafe', () => {
     expect(safeText(out)).toBe('<script>alert(1)</script> <b onclick="x()">oi</b>');
   });
 
+  it('entidades viram o caractere no texto e nos links, nunca uma tag; no código ficam como estão', () => {
+    expect(md('a coluna **&quot;Status&quot;** &amp;lt; `&lt;`')).toEqual([e('p', t('a coluna '), e('strong', t('"Status"')), t(' &lt; '), e('code', t('&lt;')))]);
+    expect(md('&lt;input disabled&gt;')).toEqual([e('p', t('<input disabled>'))]);
+    expect(md('[x](https://example.com/?a=1&amp;b=2)')).toEqual([e('p', link('https://example.com/?a=1&b=2', [t('x')]))]);
+    expect(md('[x](javascript&#58;alert)')).toEqual([e('p', t('x'))]);
+  });
+
   it('só saem tags da lista', () => {
     const out = md('# T\n\ntexto **a** *b* `c` [d](https://example.com)\n\n- x\n  1. y\n\n> q\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n\n---');
     for (const tag of tags(out)) expect(ALLOWED_TAGS.has(tag), tag).toBe(true);
