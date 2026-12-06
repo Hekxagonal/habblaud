@@ -290,6 +290,8 @@ const SOURCE_ROWS: Readonly<Record<BoardSource, readonly string[]>> = {
   azure: ['....###...', '..######..', '.########.', '##########', '##########', '.########.'],
   // Um ramo de git com dois nós.
   gitlab: ['##...##', '##...##', '.#...#.', '.#..##.', '.####..', '.#.....', '##.....', '##.....'],
+  // Um losango: a marca de um quadro de tarefas.
+  jira: ['...#...', '..###..', '.##.##.', '##...##', '.##.##.', '..###..', '...#...'],
   // Um monitor: o card mora neste computador.
   local: ['#########', '#.......#', '#.......#', '#.......#', '#########', '...###...', '..#####..'],
 };

@@ -309,7 +309,7 @@ describe('updateBoardSettings', () => {
     bad({ localStatusOptions: [{ label: 'x'.repeat(41), color: 'red' }] }, /localStatusOptions\[0\]\.label/);
     bad({ localStatusOptions: [{ label: 'Foco', color: 'volcano' }] }, /localStatusOptions\[0\]\.color/);
     bad({ localStatusOptions: [{ label: 'Foco', color: 'red' }, { label: 'foco', color: 'blue' }] }, /rótulos repetidos/);
-    bad({ repoRules: [{ source: 'jira', match: 'x', folder: 'y' }] }, /repoRules\[0\]\.source/);
+    bad({ repoRules: [{ source: 'trello', match: 'x', folder: 'y' }] }, /repoRules\[0\]\.source/);
     bad({ repoRules: [{ source: 'any', match: '', folder: 'y' }] }, /repoRules\[0\]\.match/);
     bad({ repoRules: [{ source: 'any', match: 'x'.repeat(201), folder: 'y' }] }, /repoRules\[0\]\.match/);
     bad({ repoRules: [{ source: 'any', match: '/(/', folder: 'y' }] }, /regex inválida/);

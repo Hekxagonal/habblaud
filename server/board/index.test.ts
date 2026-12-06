@@ -157,6 +157,7 @@ describe('createBoardService', () => {
     expect(svc.sync.status().sources.map((s) => [s.id, s.label])).toEqual([
       ['azure', 'Azure DevOps'],
       ['gitlab', 'GitLab'],
+      ['jira', 'Jira'],
       ['mrs', 'MRs'],
     ]);
     expect(svc.scheduler.intervals().map((i) => i.key)).toEqual(['cards', 'openMrs']);
@@ -170,7 +171,7 @@ describe('createBoardService', () => {
     // Sem nada no board.json, o sync de tudo termina sem chamar CLI nenhuma.
     const result = await svc.sync.request();
     expect(result.ok).toBe(true);
-    expect(Object.fromEntries(Object.entries(result.sources).map(([id, r]) => [id, r!.note]))).toEqual({ azure: 'não configurado', gitlab: 'não configurado', mrs: 'não configurado' });
+    expect(Object.fromEntries(Object.entries(result.sources).map(([id, r]) => [id, r!.note]))).toEqual({ azure: 'não configurado', gitlab: 'não configurado', jira: 'não configurado', mrs: 'não configurado' });
   });
 
   it('o rev começa em 1 e sobe quando o banco muda, visto no tick; o resumo fica guardado até lá', () => {
@@ -406,7 +407,7 @@ describe('createBoardService', () => {
     put(join(dataDir, 'board.json'), JSON.stringify({ plugins: { horas: { enabled: false } } }));
     tick(PLUGINS_REFRESH_MS);
     await vi.waitFor(() => expect(svc.plugins.info()).toMatchObject([{ id: 'horas', enabled: false }]));
-    expect(svc.sync.status().sources.map((s) => s.id)).toEqual(['azure', 'gitlab', 'mrs']);
+    expect(svc.sync.status().sources.map((s) => s.id)).toEqual(['azure', 'gitlab', 'jira', 'mrs']);
     expect((await call('GET', '/p/horas/total')).status).toBe(404);
     expect((await call('POST', '/sync', { sources: ['p:horas:horas'] })).status).toBe(400);
     expect((await call<BoardResponse>('GET', '/items')).body.cards.every((c) => c.plugins === undefined)).toBe(true);

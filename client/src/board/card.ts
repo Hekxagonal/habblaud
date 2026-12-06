@@ -14,7 +14,7 @@ import { childrenOnCard } from './filters';
 import { AGENT_COLOR, PRIORITY_COLOR, agentLabel, displaySourceState, isStoryType, notesState, repoSourceLabel, roleTag, sourceLabel, statusLabel } from './labels';
 import { BOARD_ICONS, paperKindOf, sourceIcon } from './sprites';
 import type { BoardDeps } from './types';
-import { iconBtn, openMenu, openPicker, pluginTag, relTime, tag, tagButton, type MenuEntry } from './ui';
+import { iconBtn, openMenu, openPicker, pluginTag, relTime, tag, tagButton, workTags, type MenuEntry } from './ui';
 
 /** Quantos filhos a história mostra no card (o resto vira "+N" e está no modal). */
 export const MAX_CHILDREN_ON_CARD = 5;
@@ -39,7 +39,7 @@ export interface CardActions {
   hide(card: BoardCard): void;
 }
 
-const SOURCE_TAG_COLOR = { azure: 'blue', gitlab: 'orange', local: 'gray' } as const;
+const SOURCE_TAG_COLOR = { azure: 'blue', gitlab: 'orange', jira: 'purple', local: 'gray' } as const;
 
 interface CardState {
   sig: string;
@@ -123,6 +123,10 @@ export class CardView {
 
     const body = h('div', { class: 'bd-card__body' }, head, title);
 
+    // --- Jira: a função e o projeto (etiquetas Função:Projeto)
+    const work = workTags(card);
+    if (work.length) body.append(h('div', { class: 'bd-card__row bd-card__work', attrs: { 'aria-label': tr('Função e projeto') } }, ...work));
+
     // --- tags da fonte
     if (card.tags.length) {
       const row = h('div', { class: 'bd-card__row bd-card__labels', attrs: { 'aria-label': tr('Tags') } });
@@ -160,8 +164,8 @@ export class CardView {
     // --- a pasta do código, os papéis e quem criou
     const where = h('div', { class: 'bd-card__row bd-card__where' });
     for (const [i, { folder, path }] of card.repos.entries()) {
-      // Depois da principal, só há as pastas dos filhos da história.
-      const source = i === 0 ? card.repoFolderSource : 'children';
+      // Depois da principal: as pastas dos filhos da história ou, no Jira, as das outras etiquetas Função:Projeto.
+      const source = i === 0 ? card.repoFolderSource : card.source === 'jira' ? 'label' : 'children';
       const hint = [repoSourceLabel(source), path ? '' : tr('a pasta não está no disco')].filter(Boolean).join('; ');
       const opts = { text: folder, color: path ? 'gray' : 'orange', icon: BOARD_ICONS.folder, hint: hint || undefined, class: 'bd-tag--folder' } as const;
       if (actions) {

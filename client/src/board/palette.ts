@@ -43,7 +43,7 @@ export type PaperKind = 'white' | 'yellow' | 'blue';
 
 /** O papel de cada card: cor de base, tinta do texto e tinta do texto secundário. */
 export const PAPERS: Readonly<Record<PaperKind, { base: string; ink: string; muted: string }>> = {
-  /** Folha comum: cards do Azure e do GitLab. */
+  /** Folha comum: cards do Azure, do GitLab e do Jira. */
   white: { base: '#f3efe4', ink: '#232836', muted: '#545a6b' },
   /** Post-it: cards locais. */
   yellow: { base: '#f7e39a', ink: '#272414', muted: '#5a5126' },
@@ -55,6 +55,7 @@ export const PAPERS: Readonly<Record<PaperKind, { base: string; ink: string; mut
 export const STRIPS: Readonly<Record<BoardSource, { bg: string; edge: string; ink: string }>> = {
   azure: { bg: '#2a66b8', edge: '#1d4a8a', ink: '#ffffff' },
   gitlab: { bg: '#e8873a', edge: '#b3601f', ink: '#2a1602' },
+  jira: { bg: '#6a4fc4', edge: '#4b3592', ink: '#ffffff' },
   local: { bg: '#566074', edge: '#3c4456', ink: '#ffffff' },
 };
 

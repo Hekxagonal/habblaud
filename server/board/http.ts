@@ -22,6 +22,7 @@ import { findCardResponse, getBoardCards, itemDetailsResponse } from './board';
 import { deleteAgentBadge, localCardsResponse, patchItemLocal, patchLocalCard, postLocalCard, putAgentBadge } from './cards';
 import { BoardError, isObj, type BoardCtx } from './ctx';
 import { importFromMyWorkflow } from './import-mw';
+import { jiraSearchResponse, jiraUsersResponse } from './jira-routes';
 import { listMergeRequests, mergeRequestComments } from './mrs';
 import { getCardNotes, notesQueueResponse, postAnalysisResult, postInboxEntry, putAnalysisStatus, requestAnalysis } from './notes';
 import type { PluginHost } from './plugins';
@@ -199,6 +200,9 @@ export function createBoardRoutes(deps: BoardRoutesDeps): BoardRoutes & { list()
     ['storage/cleanup', { POST: page(({ body }) => cleanupResponse(ctx, body), { body: true }) }],
     ['storage/vacuum', { POST: page(() => vacuum(ctx)) }],
     ['plugins', { GET: read(() => ({ plugins: plugins.info() })) }],
+    // Jira: leituras para a Iris (o quadro nunca escreve no Jira).
+    ['jira/search', { GET: iris(({ query }) => jiraSearchResponse(ctx, query.get('jql'), query.get('site'), query.get('max'))) }],
+    ['jira/users', { GET: iris(({ query }) => jiraUsersResponse(ctx, query.get('query'), query.get('site'))) }],
     [
       'import',
       {

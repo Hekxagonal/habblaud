@@ -13,7 +13,7 @@ export const STATUS_LABEL: Record<SourceStatus, string> = {
 
 export const STATUS_ORDER = Object.keys(STATUS_LABEL) as SourceStatus[];
 
-export const SOURCE_LABEL: Record<BoardSource, string> = { azure: 'Azure', gitlab: 'GitLab', local: 'Local' };
+export const SOURCE_LABEL: Record<BoardSource, string> = { azure: 'Azure', gitlab: 'GitLab', jira: 'Jira', local: 'Local' };
 
 // Tipos de work item do Azure tratados como história: vão ao quadro com os filhos.
 const STORY_TYPES = new Set(['user story', 'product backlog item']);

@@ -5,6 +5,7 @@ import type { BoardCtx } from '../ctx';
 import type { StatusMapper } from '../status';
 import { fetchAzure } from './azure';
 import { fetchGitlab } from './gitlab';
+import { fetchJira } from './jira';
 
 export interface SourceJob {
   source: BoardSource;
@@ -19,6 +20,7 @@ export function configuredSources(config: BoardConfig): { source: Exclude<BoardS
   return [
     ...(config.azure ? [{ source: 'azure' as const, origin: config.azure.orgName }] : []),
     ...config.gitlab.map((h) => ({ source: 'gitlab' as const, origin: h.host })),
+    ...config.jira.map((j) => ({ source: 'jira' as const, origin: j.name })),
   ];
 }
 
@@ -36,6 +38,11 @@ export function sourceJobs(ctx: BoardCtx, config: BoardConfig, mapStatus: Status
   if (!only || only === 'gitlab') {
     for (const host of config.gitlab) {
       jobs.push({ source: 'gitlab', origin: host.host, run: () => fetchGitlab(ctx, host, config.doneWindowDays, mapStatus) });
+    }
+  }
+  if (!only || only === 'jira') {
+    for (const site of config.jira) {
+      jobs.push({ source: 'jira', origin: site.name, run: () => fetchJira(ctx, site, config.doneWindowDays, mapStatus) });
     }
   }
   return jobs;

@@ -47,6 +47,22 @@ export const DEFAULT_STATUS_MAP: Record<MappedSource, Record<string, SourceStatu
     'opened': 'todo',
     'closed': 'done',
   },
+  jira: {
+    // O nome do status no Jira (em português e no padrão em inglês). Sem mapeamento, vale a categoria do status
+    // (sources/jira.ts): a fazer, em andamento ou concluído.
+    'tarefas pendentes': 'todo',
+    'a fazer': 'todo',
+    'to do': 'todo',
+    'backlog': 'todo',
+    'em andamento': 'doing',
+    'em análise': 'doing',
+    'in progress': 'doing',
+    'aguardando revisão': 'review',
+    'em revisão': 'review',
+    'in review': 'review',
+    'concluído': 'done',
+    'done': 'done',
+  },
 };
 
 export const FALLBACK_STATUS: SourceStatus = 'todo';

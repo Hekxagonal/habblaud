@@ -241,15 +241,23 @@ function cwdToFolder(ctx: BoardCtx, cwd: string | null | undefined): string | nu
 export type CardLookup = { item: ItemRow } | { candidates: ItemRow[] } | null;
 
 /**
- * Aceita o id do card ("ado:158327"), uma ref ("BUG#158303", "frontend#549", "L-3", "#158303", "549") ou o endereço
- * do card (Azure DevOps / GitLab). Mais de um card com a mesma ref: devolve os candidatos.
+ * Aceita o id do card ("ado:158327"), uma ref ("BUG#158303", "frontend#549", "SCRUM-12", "L-3", "#158303", "549") ou
+ * o endereço do card (Azure DevOps / GitLab / Jira). Mais de um card com a mesma ref: devolve os candidatos.
  */
 export function findCard(ctx: BoardCtx, input: string): CardLookup {
   const s = input.trim();
   if (!s) return null;
   const one = (rows: ItemRow[]): CardLookup => (rows.length === 1 ? { item: rows[0]! } : rows.length > 1 ? { candidates: rows } : null);
 
-  if (/^(ado|gitlab|local):/i.test(s)) return one(itemsWhere(ctx, 'id = ?', s));
+  if (/^(ado|gitlab|jira|local):/i.test(s)) return one(itemsWhere(ctx, 'id = ?', s));
+
+  // Jira: ".../browse/SCRUM-12" ou "...?selectedIssue=SCRUM-12" (a chave é a ref do card), só dos sites do board.json.
+  const jiraUrl = s.match(/^https?:\/\/([^/?#]+).*?(?:\/browse\/|[?&]selectedIssue=)([A-Z][A-Z0-9_]*-\d+)/i);
+  if (jiraUrl) {
+    const host = jiraUrl[1]!.toLowerCase();
+    const sites = new Set(ctx.config().jira.filter((j) => j.site === host).map((j) => j.name));
+    return one(itemsWhere(ctx, "source = 'jira' AND upper(ref) = ?", jiraUrl[2]!.toUpperCase()).filter((r) => sites.has(r.origin)));
+  }
 
   const azureUrl = s.match(/_workitems\/edit\/(\d+)/i);
   if (azureUrl) return one(itemsWhere(ctx, 'id = ?', `ado:${azureUrl[1]}`));

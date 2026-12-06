@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardCard, ChildSummary } from '../../../shared/board';
 import {
+  FN_NONE,
   LOCAL_NONE,
   REPO_NONE,
   activeFilterCount,
@@ -293,5 +294,30 @@ describe('concluídos parados', () => {
     const story = card({ id: 'ado:60', type: 'User Story', sourceStatus: 'done', updatedAt: old });
     const child = card({ id: 'ado:61', sourceStatus: 'validation', parent: { id: 'ado:60', ref: 'US#60', title: 'História', type: 'User Story', url: '' } as BoardCard['parent'] });
     expect(ids([story, child])).toEqual(['ado:61']);
+  });
+});
+
+describe('Jira: filtro por Função', () => {
+  const dev = card({ id: 'jira:acme:1', source: 'jira', ref: 'LOJA-1', work: [{ label: 'desenvolvimento:forseti', fn: 'Desenvolvimento', project: 'forseti' }], workMissing: false });
+  const mkt = card({ id: 'jira:acme:2', source: 'jira', ref: 'LOJA-2', work: [{ label: 'Marketing:forseti', fn: 'Marketing', project: 'forseti' }], workMissing: false });
+  const none = card({ id: 'jira:acme:3', source: 'jira', ref: 'LOJA-3', work: [], workMissing: true });
+  const azure = card({ id: 'ado:9' });
+  const all = [dev, mkt, none, azure];
+  const ids = (f: Partial<BoardFilters>) => filterCards(all, { ...defaultFilters(), ...f }).map((c) => c.id);
+
+  it('filtra pela função, e "sem Função:Projeto" acha os cards sem etiqueta', () => {
+    expect(ids({})).toEqual(['jira:acme:1', 'jira:acme:2', 'jira:acme:3', 'ado:9']);
+    expect(ids({ fn: ['Marketing'] })).toEqual(['jira:acme:2']);
+    expect(ids({ fn: ['Desenvolvimento', FN_NONE] })).toEqual(['jira:acme:1', 'jira:acme:3']);
+    // A busca acha a etiqueta inteira, que já não está nas tags.
+    expect(ids({ q: 'desenvolvimento:forseti' })).toEqual(['jira:acme:1']);
+    expect(dialogFilterCount({ ...defaultFilters(), fn: ['Marketing'] })).toBe(1);
+    expect(clearDialogFilters({ ...defaultFilters(), fn: ['Marketing'] }).fn).toEqual([]);
+  });
+
+  it('as opções: as funções dos cards e, se houver card sem etiqueta, a opção dele', () => {
+    expect(filterOptions(all, [], {}).fn.map((o) => o.value)).toEqual(['Desenvolvimento', 'Marketing', FN_NONE]);
+    expect(filterOptions([azure], [], {}).fn).toEqual([]);
+    expect(filterOptions(all, [], {}).source.map((o) => o.value)).toEqual(['azure', 'jira']);
   });
 });

@@ -564,7 +564,7 @@ export class SettingsTab implements BoardTab {
     if (missing.length) out.push(notice('warn', missing.length === 1 ? tr('1 estado em uso ainda não tem coluna.') : tr('{0} estados em uso ainda não têm coluna.', [missing.length])));
 
     const columns: PickOption[] = SOURCE_STATUSES.map((s) => ({ value: s, label: statusLabel(s) }));
-    const sources: MapSource[] = (['azure', 'gitlab'] as const).filter((s) => rows.some((r) => r.source === s) || d.sources.some((x) => x.source === s));
+    const sources: MapSource[] = (['azure', 'gitlab', 'jira'] as const).filter((s) => rows.some((r) => r.source === s) || d.sources.some((x) => x.source === s));
     for (const source of sources) {
       const mine = rows.filter((r) => r.source === source);
       out.push(h('h3', { class: 'bd-cfg__sub', text: sourceLabel(source) }));
@@ -744,7 +744,7 @@ export class SettingsTab implements BoardTab {
       const source = this.pick({
         label: tr('Fonte da regra {0}', [i + 1]),
         placeholder: ruleSourceLabel(rule.source),
-        options: (['any', 'azure', 'gitlab', 'local'] as const).map((s) => ({ value: s, label: ruleSourceLabel(s) })),
+        options: (['any', 'azure', 'gitlab', 'jira', 'local'] as const).map((s) => ({ value: s, label: ruleSourceLabel(s) })),
         value: rule.source,
         focus: `rule-src-${i}`,
         search: false,

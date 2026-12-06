@@ -15,6 +15,10 @@ export interface BoardCtx {
   dataDir: string;
   now(): Date;
   log: { info(msg: string): void; warn(msg: string): void };
+  /** As chaves `BOARD_*` do ambiente ou do .env (o token do Jira). Sem isso, nenhum segredo. */
+  secret?(key: string): string | undefined;
+  /** Para os testes: quem faz as chamadas HTTPS (o Jira). Padrão: o fetch do Node. */
+  fetch?: typeof fetch;
 }
 
 /** Erro com status HTTP, para as rotas (server/board/http.ts). */

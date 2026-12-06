@@ -16,11 +16,11 @@ import type {
   Role,
   SourceStatus,
 } from '../../shared/board';
-import { BOARD_ROOM_MAX, claudeStatusOf, isStoryType } from '../../shared/board';
+import { BOARD_ROOM_MAX, claudeStatusOf, isStoryType, parseWorkLabel } from '../../shared/board';
 import { findCard, isCreatedByClaude, listCardRows, toCardRow, type CardDbRow, type CardRow as Row, type ItemLocalRow, type ItemRow } from './cards';
 import { BoardError, type BoardCtx } from './ctx';
 import { STATUS_LABEL } from './labels';
-import { loadRepoContext, resolveRepoFolder, type RepoContext } from './repos';
+import { loadRepoContext, resolveRepoFolder, workLabelFolders, type RepoContext } from './repos';
 import { looksLikeHtml } from './rich-text';
 import { getLocalStatusOptions } from './settings';
 import { getSourceDetails, sourceUnavailable } from './source-cache';
@@ -92,11 +92,15 @@ const repoOf = ({ item, local }: Row, repo: RepoContext) =>
 /**
  * As pastas do card, a principal primeiro. A história (User Story) tem a soma das pastas dos filhos dela, a com mais
  * filhos na frente; a escolhida à mão vem antes de todas. Só sem nenhuma pasta nos filhos vale a da própria história.
+ * O card do Jira tem as pastas de todas as etiquetas `Função:Projeto` (depois da escolhida à mão, se houver).
  */
 function reposOf(row: Row, c: CardContext): { repos: CardRepo[]; source: RepoFolderSource | null } {
   const own = repoOf(row, c.repo);
   let source = own.source;
   let folders = own.folder ? [own.folder] : [];
+  if (row.item.source === 'jira' && (source === 'label' || source === 'manual')) {
+    folders = [...new Set([...folders, ...workLabelFolders(row.item, c.repo)])];
+  }
   if (row.item.source === 'azure' && isStoryType(row.item.type)) {
     const count = new Map<string, number>();
     for (const child of c.childrenOf.get(row.item.id) ?? []) {
@@ -117,6 +121,8 @@ function toBoardCard(row: Row, c: CardContext): BoardCard {
   const { item, local } = row;
   const { repos, source: repoFolderSource } = reposOf(row, c);
   const parent = item.parentId ? c.byId.get(item.parentId) : undefined;
+  // Jira: as etiquetas `Função:Projeto` saem das tags e viram `work`; card sem nenhuma ganha o aviso `workMissing`.
+  const work = item.source === 'jira' ? item.tags.flatMap((t) => parseWorkLabel(t) ?? []) : [];
   return {
     id: item.id,
     source: item.source,
@@ -135,7 +141,8 @@ function toBoardCard(row: Row, c: CardContext): BoardCard {
     createdByClaude: isCreatedByClaude(item),
     hiddenUnlessFiltered: hiddenUnlessFiltered(row),
     priority: item.priority,
-    tags: item.tags,
+    tags: item.source === 'jira' ? item.tags.filter((t) => !parseWorkLabel(t)) : item.tags,
+    ...(item.source === 'jira' ? { work, workMissing: work.length === 0 } : {}),
     iteration: item.iteration,
     checklist: item.checklistTotal != null ? { done: item.checklistDone ?? 0, total: item.checklistTotal } : null,
     updatedAt: item.updatedAt,
@@ -287,7 +294,7 @@ const AZURE_SECTIONS: [field: string, title: string][] = [
 ];
 
 // O texto longo guardado em `raw`: os campos do Azure DevOps são HTML ou Markdown (campo a campo; ver looksLikeHtml), os
-// do GitLab são Markdown.
+// do GitLab são Markdown e a descrição do Jira vem em HTML.
 function detailSections(item: ItemRow): DetailSection[] {
   const raw = (item.raw ?? {}) as Record<string, unknown>;
   if (item.source === 'azure') {
@@ -303,6 +310,10 @@ function detailSections(item: ItemRow): DetailSection[] {
   }
   if (item.source === 'gitlab' && typeof raw.description === 'string' && raw.description.trim()) {
     return [{ title: 'Descrição', format: 'markdown', content: raw.description }];
+  }
+  // Jira: a descrição já renderizada em HTML pelo próprio Jira (expand=renderedFields; sources/jira.ts).
+  if (item.source === 'jira' && typeof raw.descriptionHtml === 'string' && raw.descriptionHtml.trim()) {
+    return [{ title: 'Descrição', format: 'html', content: raw.descriptionHtml }];
   }
   return [];
 }

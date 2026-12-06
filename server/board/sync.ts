@@ -322,5 +322,5 @@ export interface SourceSyncStatus {
 
 /** A última rodada e a última rodada boa de cada fonte/origem de cards (os MRs e os plugins ficam fora). */
 export function getSyncStatus(ctx: BoardCtx): SourceSyncStatus[] {
-  return getRunStatuses(ctx, ['azure', 'gitlab']).map((s) => ({ ...s, source: s.source as BoardSource }));
+  return getRunStatuses(ctx, ['azure', 'gitlab', 'jira']).map((s) => ({ ...s, source: s.source as BoardSource }));
 }

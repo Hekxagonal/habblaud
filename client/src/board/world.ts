@@ -80,7 +80,7 @@ export function matchRoomKeys(roomPath: string, keys: readonly string[], roomPat
 
 /** Um papel pregado num quadro do escritório. */
 export interface WorldNote {
-  /** Id do card ("ado:4133", "gitlab:<host>:212", "local:12"). */
+  /** Id do card ("ado:4133", "gitlab:<host>:212", "jira:<nome>:10042", "local:12"). */
   id: string;
   ref: string;
   title: string;
@@ -115,6 +115,7 @@ export function roomCards(rooms: BoardSummary['rooms'], roomPath: string, roomPa
 export function sourceOfCardId(id: string): BoardSource {
   if (id.startsWith('ado:') || id.startsWith('azure:')) return 'azure';
   if (id.startsWith('gitlab:')) return 'gitlab';
+  if (id.startsWith('jira:')) return 'jira';
   return 'local';
 }
 

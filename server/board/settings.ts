@@ -216,11 +216,12 @@ export function saveLocalStatusOptions(ctx: BoardCtx, options: LocalStatusOption
  */
 export function seedDefaults(ctx: BoardCtx): void {
   ctx.db.tx(() => {
-    const maps = Number(ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM status_map')?.n ?? 0);
-    if (maps === 0) {
-      for (const e of defaultStatusEntries()) {
-        ctx.db.run('INSERT INTO status_map (source, source_state, source_status) VALUES (?, ?, ?)', e.source, e.sourceState, e.sourceStatus);
-      }
+    // Por fonte: a que ainda não tem nenhuma linha ganha os valores de fábrica (uma fonte nova, como o Jira, entra
+    // num banco que já tem o mapa das outras).
+    const seeded = new Set(ctx.db.all<{ source: string }>('SELECT DISTINCT source FROM status_map').map((r) => r.source));
+    for (const e of defaultStatusEntries()) {
+      if (seeded.has(e.source)) continue;
+      ctx.db.run('INSERT INTO status_map (source, source_state, source_status) VALUES (?, ?, ?)', e.source, e.sourceState, e.sourceStatus);
     }
     const options = Number(ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM local_status_options')?.n ?? 0);
     if (options === 0) {
@@ -255,7 +256,7 @@ export function getRepos(ctx: BoardCtx): (RepoInfo & { scannedAt: string })[] {
 
 // --- GET / PUT /api/board/settings -----------------------------------------------------------------------------------
 
-const SOURCE_LABEL: Record<MappedSource, string> = { azure: 'Azure DevOps', gitlab: 'GitLab' };
+const SOURCE_LABEL: Record<MappedSource, string> = { azure: 'Azure DevOps', gitlab: 'GitLab', jira: 'Jira' };
 
 export interface BoardSettingsExtra {
   /** O que não é daqui: quem chama preenche. */
@@ -333,7 +334,7 @@ export function parseSettingsUpdate(body: unknown, defs: IntervalDef[] = CORE_IN
   if (body.statusMap !== undefined) {
     out.statusMap = list(body.statusMap, 'statusMap').map((e, i) => {
       if (!isObj(e)) return bad(`statusMap[${i}]: inválido`);
-      if (e.source !== 'azure' && e.source !== 'gitlab') return bad(`statusMap[${i}].source: tem que ser azure ou gitlab`);
+      if (e.source !== 'azure' && e.source !== 'gitlab' && e.source !== 'jira') return bad(`statusMap[${i}].source: tem que ser azure, gitlab ou jira`);
       const sourceState = typeof e.sourceState === 'string' ? e.sourceState.trim() : '';
       if (!sourceState) return bad(`statusMap[${i}].sourceState: tem que ser um texto`);
       if (e.sourceStatus !== null && !isSourceStatus(e.sourceStatus)) return bad(`statusMap[${i}].sourceStatus: coluna desconhecida`);
@@ -355,7 +356,7 @@ export function parseSettingsUpdate(body: unknown, defs: IntervalDef[] = CORE_IN
   if (body.repoRules !== undefined) {
     out.repoRules = list(body.repoRules, 'repoRules').map((r, i) => {
       if (!isObj(r)) return bad(`repoRules[${i}]: inválido`);
-      if (r.source !== 'any' && r.source !== 'azure' && r.source !== 'gitlab' && r.source !== 'local') return bad(`repoRules[${i}].source: tem que ser any, azure, gitlab ou local`);
+      if (r.source !== 'any' && r.source !== 'azure' && r.source !== 'gitlab' && r.source !== 'jira' && r.source !== 'local') return bad(`repoRules[${i}].source: tem que ser any, azure, gitlab, jira ou local`);
       const match = typeof r.match === 'string' ? r.match.trim() : '';
       if (!match || match.length > 200) return bad(`repoRules[${i}].match: tem que ser um texto de 1 a 200 caracteres`);
       if (!isValidRule(match)) return bad(`repoRules[${i}].match: regex inválida`);

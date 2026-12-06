@@ -24,6 +24,8 @@ export interface BoardFilters {
   local: string[];
   /** Pasta do código, ou REPO_NONE. */
   repo: string[];
+  /** A função da etiqueta `Função:Projeto` dos cards do Jira ("Desenvolvimento"), ou FN_NONE. */
+  fn: string[];
   /** Só os fixados. */
   pinned: boolean;
   group: GroupBy;
@@ -44,18 +46,19 @@ export const DEFAULT_FILTERS: Readonly<BoardFilters> = {
   state: [],
   local: [],
   repo: [],
+  fn: [],
   pinned: false,
   group: 'source',
   hideUnderStory: true,
 };
 
 export function defaultFilters(): BoardFilters {
-  return { ...DEFAULT_FILTERS, source: [], project: [], type: [], priority: [], role: [], state: [], local: [], repo: [] };
+  return { ...DEFAULT_FILTERS, source: [], project: [], type: [], priority: [], role: [], state: [], local: [], repo: [], fn: [] };
 }
 
 /** Tudo o que o diálogo "Filtros" mexe (a busca fica na barra). */
 export function clearDialogFilters(f: BoardFilters): BoardFilters {
-  return { ...f, source: [], project: [], type: [], priority: [], role: [], state: [], local: [], repo: [], pinned: false };
+  return { ...f, source: [], project: [], type: [], priority: [], role: [], state: [], local: [], repo: [], fn: [], pinned: false };
 }
 
 /** Limpa os filtros e a busca; o agrupamento e o modo de ver ficam. */
@@ -64,6 +67,8 @@ export function clearFilters(f: BoardFilters): BoardFilters {
 }
 
 export const REPO_NONE = '__none';
+/** Card do Jira sem etiqueta `Função:Projeto`. */
+export const FN_NONE = '__none';
 export const LOCAL_NONE = 'none';
 
 export const projectKey = (c: Pick<BoardCard, 'source' | 'project'>): string => `${c.source}:${c.project}`;
@@ -83,7 +88,7 @@ const anyOf = <T>(selected: readonly T[], value: T): boolean => selected.length 
 
 /** Quantos filtros do diálogo estão ligados (cada campo conta um). */
 export function dialogFilterCount(f: BoardFilters): number {
-  return [f.source, f.project, f.type, f.priority, f.role, f.state, f.local, f.repo].filter((v) => v.length > 0).length + (f.pinned ? 1 : 0);
+  return [f.source, f.project, f.type, f.priority, f.role, f.state, f.local, f.repo, f.fn].filter((v) => v.length > 0).length + (f.pinned ? 1 : 0);
 }
 
 /** Quantos filtros estão ligados, com a busca. */
@@ -134,6 +139,9 @@ export function visibleTotal(cards: readonly BoardCard[], f: BoardFilters, idle?
 /** As pastas do card para o filtro: uma história está em cada uma das pastas dos filhos dela. */
 const repoKeys = (c: BoardCard): string[] => (c.repos.length ? c.repos.map((r) => r.folder) : [REPO_NONE]);
 
+/** As funções do card para o filtro (só os do Jira têm): as das etiquetas `Função:Projeto`, ou FN_NONE. */
+const fnKeys = (c: BoardCard): string[] => (c.work?.length ? [...new Set(c.work.map((w) => w.fn))] : c.workMissing ? [FN_NONE] : []);
+
 export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?: (card: BoardCard) => boolean): BoardCard[] {
   const q = f.q.trim().toLowerCase();
   const hidden = viewHider(cards, f, idle);
@@ -141,7 +149,10 @@ export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?:
     if (hidden(c)) return false;
     if (f.pinned && !c.pinned) return false;
     if (q) {
-      const haystack = [c.title, c.ref, c.project, c.projectShort, c.type, c.sourceState, c.local.manual, ...c.repos.map((r) => r.folder), ...c.tags].filter(Boolean).join(' ').toLowerCase();
+      const haystack = [c.title, c.ref, c.project, c.projectShort, c.type, c.sourceState, c.local.manual, ...c.repos.map((r) => r.folder), ...c.tags, ...(c.work ?? []).map((w) => w.label)]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
       if (!haystack.includes(q)) return false;
     }
     return (
@@ -152,6 +163,7 @@ export function filterCards(cards: readonly BoardCard[], f: BoardFilters, idle?:
       (f.role.length === 0 || c.roles.some((r) => f.role.includes(r))) &&
       anyOf(f.state, stateKey(c)) &&
       (f.repo.length === 0 || repoKeys(c).some((k) => f.repo.includes(k))) &&
+      (f.fn.length === 0 || fnKeys(c).some((k) => f.fn.includes(k))) &&
       (f.local.length === 0 || localKeys(c).some((k) => f.local.includes(k)))
     );
   });
@@ -261,9 +273,10 @@ export interface FilterOptions {
   type: FilterOption[];
   priority: FilterOption<number>[];
   role: FilterOption[];
+  fn: FilterOption[];
 }
 
-const SOURCE_ORDER: readonly BoardSource[] = ['azure', 'gitlab', 'local'];
+const SOURCE_ORDER: readonly BoardSource[] = ['azure', 'gitlab', 'jira', 'local'];
 const FIXED_ROLES = ['assignee', 'author', 'reviewer', 'child'];
 
 /** Opções agrupadas por fonte (projetos, estados), cada grupo em ordem alfabética. */
@@ -290,6 +303,8 @@ export function filterOptions(cards: readonly BoardCard[], localStatusOptions: r
   const roles = [...FIXED_ROLES];
   for (const r of [...Object.keys(roleLabels), ...cards.flatMap((c) => c.roles)]) if (!roles.includes(r)) roles.push(r);
   const present = new Set(cards.flatMap((c) => c.roles));
+  const fns = [...new Set(cards.flatMap((c) => (c.work ?? []).map((w) => w.fn)))].sort((a, b) => a.localeCompare(b));
+  const fnMissing = cards.some((c) => c.workMissing);
 
   return {
     source: sources.map((s) => ({ value: s, label: sourceLabel(s) })),
@@ -312,5 +327,6 @@ export function filterOptions(cards: readonly BoardCard[], localStatusOptions: r
     type: types.map((t) => ({ value: t, label: t })),
     priority: [...[1, 2, 3, 4].map((p) => ({ value: p, label: `P${p}` })), { value: 0, label: tr('Sem prioridade') }],
     role: roles.filter((r) => FIXED_ROLES.includes(r) || r in roleLabels || present.has(r)).map((r) => ({ value: r, label: roleFilterLabel(r, roleLabels) })),
+    fn: [...fns.map((f) => ({ value: f, label: f })), ...(fnMissing ? [{ value: FN_NONE, label: tr('Sem Função:Projeto') }] : [])],
   };
 }

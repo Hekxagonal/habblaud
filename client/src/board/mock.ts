@@ -221,7 +221,7 @@ export function mockSyncStatus(now: number): SyncStatusResponse {
 export const MOCK_PLUGIN_INFO: BoardPluginInfo = { id: MOCK_PLUGIN_ID, name: 'Plugin de demonstração', version: '1.0.0', enabled: true, client: true, rev: 'demo-1' };
 
 export function mockSettings(now: number, board: BoardResponse): BoardSettingsResponse {
-  const states = new Map<string, { source: 'azure' | 'gitlab'; sourceState: string; sourceStatus: SourceStatus | null; cardCount: number }>();
+  const states = new Map<string, { source: 'azure' | 'gitlab' | 'jira'; sourceState: string; sourceStatus: SourceStatus | null; cardCount: number }>();
   for (const c of board.cards) {
     if (c.source === 'local') continue;
     const key = `${c.source}:${c.sourceState}`;

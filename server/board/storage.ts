@@ -28,12 +28,13 @@ const before = (iso: string, cutoff: number): boolean => {
   return !Number.isNaN(t) && t < cutoff;
 };
 
-/** "gitlab.example.com" -> "GitLab EXAMPLE"; o Azure é só "Azure". */
+/** "gitlab.example.com" -> "GitLab EXAMPLE"; o Jira "runica" -> "Jira runica"; o Azure é só "Azure". */
 export function sourceLabel(source: string, origin: string): string {
   if (source === 'gitlab') {
     const parts = origin.split('.');
     return `GitLab ${(parts.length > 2 ? parts[parts.length - 2]! : parts[0]!).toUpperCase()}`;
   }
+  if (source === 'jira') return `Jira ${origin}`;
   return SOURCE_LABEL[source as keyof typeof SOURCE_LABEL] ?? source;
 }
 
@@ -122,6 +123,7 @@ export function cleanupCandidates(ctx: BoardCtx): CleanupCandidates {
     sources: [
       ...(config.azure ? [{ key: `azure:${config.azure.orgName}`, label: 'Azure' }] : []),
       ...config.gitlab.map((h) => ({ key: `gitlab:${h.host}`, label: sourceLabel('gitlab', h.host) })),
+      ...config.jira.map((j) => ({ key: `jira:${j.name}`, label: sourceLabel('jira', j.name) })),
     ],
     limits: { mrDays: config.mergeRequestDays, localDays: LOCAL_DAYS },
     candidates: {

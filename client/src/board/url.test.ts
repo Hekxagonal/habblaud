@@ -88,9 +88,10 @@ describe('formatBoardUrl', () => {
       card: 'gitlab:gitlab.example.com:212',
       mr: null,
       day: '2026-11-30',
-      filters: { ...defaultFilters(), q: 'nota & fiscal', source: ['azure'], project: ['azure:Loja', 'gitlab:acme/loja/api'], type: ['Bug'], priority: [1, 0], role: ['frontend'], state: ['azure:In Review'], local: ['claude:working'], repo: ['loja/api'], pinned: true, group: 'local', hideUnderStory: false },
+      filters: { ...defaultFilters(), q: 'nota & fiscal', source: ['azure'], project: ['azure:Loja', 'gitlab:acme/loja/api'], type: ['Bug'], priority: [1, 0], role: ['frontend'], state: ['azure:In Review'], local: ['claude:working'], repo: ['loja/api'], fn: ['Desenvolvimento', '__none'], pinned: true, group: 'local', hideUnderStory: false },
     };
     const search = formatBoardUrl('?mock=1', state);
+    expect(search).toContain('f.fn=Desenvolvimento&f.fn=__none');
     expect(search.startsWith('?mock=1&board=quadro&')).toBe(true);
     expect(parseBoardUrl(search)).toEqual(state);
   });

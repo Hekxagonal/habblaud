@@ -1,10 +1,13 @@
 # Fork: o quadro de cards
 
-O quadro (Board) junta, dentro do Habblaud, os seus cards do **Azure DevOps** e do **GitLab** e os **cards locais**
-(tarefas que não vêm de nenhum dos dois). Ele veio do My Workflow, um app à parte que este módulo substitui.
+O quadro (Board) junta, dentro do Habblaud, os seus cards do **Azure DevOps**, do **GitLab** e do **Jira Cloud** e os
+**cards locais** (tarefas que não vêm de nenhuma fonte). Ele veio do My Workflow, um app à parte que este módulo
+substitui.
 
-- Lê as fontes pelas CLIs `az` e `glab`, com as credenciais que já estão na máquina, **só para leitura**: todo
+- Lê o Azure e o GitLab pelas CLIs `az` e `glab`, com as credenciais que já estão na máquina, **só para leitura**: todo
   comando passa por uma lista de comandos permitidos (`server/board/cli.ts`) e nada é escrito no Azure nem no GitLab.
+- Lê o Jira por HTTPS, **só com GET** e numa lista de caminhos permitidos (`server/board/jira-http.ts`), com o token
+  do `.env` (veja "Jira" abaixo). O quadro nunca escreve no Jira.
 - Guarda tudo num SQLite local, `~/.habblaud/board.db` (`node:sqlite`, embutido no Node: nenhuma dependência nova).
   A tela sempre lê do banco; o sync roda à parte (automático ou pelo botão).
 - Cada card tem **dois status, sempre separados**: o da fonte (decide a coluna) e o local (o selo do agente e um
@@ -30,7 +33,9 @@ ligação curtos, marcados com `Fork (Board)`.
 | `server/board/db.ts` | O banco e as migrações |
 | `server/board/config.ts` | Lê e confere o `board.json` |
 | `server/board/cli.ts` | Quem chama `az`, `glab` e `git`, com a lista só de leitura |
-| `server/board/sources/` | Azure DevOps (WIQL, pais e filhos) e GitLab (issues e labels) |
+| `server/board/env.ts`, `jira-http.ts` | As chaves `BOARD_*` do `.env` e as leituras do Jira (só GET) |
+| `server/board/sources/` | Azure DevOps (WIQL, pais e filhos), GitLab (issues e labels) e Jira (JQL) |
+| `server/board/jira-routes.ts` | As leituras do Jira que a Iris pede (busca por JQL e usuários) |
 | `server/board/sync*.ts`, `scheduler.ts` | Serviço único de sync (um por vez, tempo máximo por fonte) e o automático |
 | `server/board/board.ts`, `cards.ts`, `notes.ts` | Os cards do quadro, cards locais, selo do agente e anotações |
 | `server/board/mrs/` | Merge requests e pull requests |
@@ -64,6 +69,16 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
       "priorityLabels": { "high": 2, "medium": 3, "low": 4 }
     }
   ],
+  "jira": [
+    {
+      "name": "acme",
+      "site": "acme.atlassian.net",
+      "authEmail": "robo@acme.example",
+      "me": { "email": "ana@acme.example" },
+      "projects": ["LOJA"],
+      "repoLabels": { "site": "acme/site-institucional" }
+    }
+  ],
   "doneWindowDays": 14,
   "mergeRequestDays": 30,
   "reposRoot": "C:/code",
@@ -84,6 +99,7 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
   Mudar um prefixo muda a referência dos cards no próximo sync.
 - `gitlab[].statusLabelPrefix`: a scoped label que dá o status. Sem ela, issue aberta fica "a fazer" e fechada,
   "concluído".
+- `jira[]`: um site do Jira Cloud (veja "Jira" abaixo).
 - `reposRoot`: a pasta com os seus checkouts. Cada card ganha a pasta onde está o código dele (pelo remote, pelos
   links do card, por regras de palavra-chave ou à mão). Uma história (User Story) tem a soma das pastas dos filhos dela
   (`repos`; `repoFolder` é a principal) e aparece no filtro de cada uma.
@@ -92,6 +108,31 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
 
 O mapa "estado na fonte → coluna", as opções de status local, as regras de pasta e os intervalos do sync automático
 ficam no banco e são editados na aba Configurações do quadro.
+
+### Jira
+
+O token e o cloudId do site ficam fora do `board.json`, no `.env` da pasta do Habblaud (ou no ambiente, que vale antes),
+com o `name` do site em maiúsculas: `BOARD_JIRA_ACME_TOKEN` e `BOARD_JIRA_ACME_CLOUD_ID`. `BOARD_JIRA_ACME_EMAIL` troca
+o `authEmail`. Só as chaves `BOARD_*` do `.env` são lidas, e nunca vão para o log nem para a página. O token pode ser
+o de uma conta de serviço (como a da Iris): o quadro só lê, então bastam os escopos `read:jira-work` e
+`read:jira-user`. As chamadas vão ao gateway da Atlassian (`https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3`),
+com autenticação Basic (`authEmail` + token).
+
+- `name`: dá o `origin` dos cards (`jira:acme:10042` é o id; a ref é a chave, `LOJA-12`) e o nome das chaves do `.env`.
+- `me`: quem é você no Jira, para os papéis (responsável, relator). Com `email`, o accountId é achado pela busca de
+  usuários na primeira vez e guardado no banco; `accountId` evita a busca.
+- `projects`: as chaves dos espaços lidos. `scope`: `"project"` (padrão, todas as tasks dos espaços) ou `"mine"` (só
+  as em que você é responsável ou relator). Entram as abertas e as concluídas nos últimos `doneWindowDays` dias; os
+  pais que a busca não trouxe vêm como contexto. `maxIssues` (padrão 500) é o teto por sync.
+- O status vem do mapa da aba Configurações (fonte "Jira", pelo nome do status); sem mapeamento, vale a categoria do
+  status no Jira (a fazer, em andamento, concluído) e o card avisa que falta mapear. `priorityMap` dá a prioridade
+  (`{"highest": 1, "high": 2, "medium": 3, "low": 4, "lowest": 4}` por padrão) e `sprintField` o campo de sprint
+  (achado sozinho pela lista de campos quando falta).
+- **Etiquetas `Função:Projeto`** (`Desenvolvimento:forseti`, `Marketing:forseti`; maiúsculas não importam): saem das
+  tags e viram `work` no card (a função e o projeto, com o filtro "Função", `?f.fn=`). Card sem nenhuma ganha o aviso
+  "sem Função:Projeto". O projeto dá a pasta do código: a do `repoLabels` (projeto → pasta relativa ao `reposRoot`)
+  ou, sem ela, a pasta varrida cujo último pedaço tem o nome do projeto (`forseti` → `runica/forseti`). Card com
+  várias etiquetas tem as pastas de todas.
 
 ## Rotas (`/api/board/*`)
 
@@ -139,6 +180,8 @@ ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede
 | página | `POST /api/board/repos/scan` | Varre de novo o `reposRoot` (409 no Docker) |
 | página | `GET /api/board/storage`, `POST /api/board/storage/cleanup`, `POST /api/board/storage/vacuum` | Limpeza manual e compactação |
 | todos | `GET /api/board/plugins` | `{plugins: BoardPluginInfo[]}` |
+| só o computador | `GET /api/board/jira/search?jql=<JQL>[&site=&max=]` | Tasks do Jira por JQL (até 50, só leitura), com o `cardId` quando o card está no quadro |
+| só o computador | `GET /api/board/jira/users[?query=&site=]` | Quem pode ser responsável nos espaços do site (`accountId` e nome) |
 | todos | `GET /api/board/plugins/:id/client.js` | O módulo do plugin para o navegador (404 se não tem ou está desligado) |
 | todos (`GET`), página (o resto) | `/api/board/p/:id/*` | As rotas do plugin: corpo JSON em `POST`, `PUT` e `PATCH`; 404 quando o plugin não responde |
 | só o computador | `POST /api/board/import` | `{file, force?}`: importa um banco do My Workflow |
@@ -223,6 +266,7 @@ do navegador funciona. Os outros parâmetros do Habblaud (`?mock=1`, `?agent=`..
 | `?f.s=`, `?f.p=`, `?f.t=`, `?f.pr=` | Fonte, projeto, tipo e prioridade |
 | `?f.r=`, `?f.st=`, `?f.l=` | Papel, estado na fonte e status local |
 | `?f.rp=` | Pasta de código (relativa ao `reposRoot`) |
+| `?f.fn=` | A função da etiqueta `Função:Projeto` dos cards do Jira (`__none`: sem etiqueta) |
 | `?f.pin=1` | Só os fixados |
 | `?f.g=local` | Agrupa por status local |
 | `?f.us=0` | Mostra também os cards que já estão dentro de uma história |

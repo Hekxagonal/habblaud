@@ -2,11 +2,11 @@
 // página (client/src/board/), os plugins (shared/board-plugin.ts) e a Iris (rotas /api/board/*). Sem imports do
 // servidor nem do navegador aqui.
 //
-// O quadro junta os cards do Azure DevOps e do GitLab (lidos, só para leitura, pelas CLIs `az` e `glab`) e os cards
-// locais. Nada daqui entra em `agents`, no feed nem vai ao Habblaud World: o resumo vai em `OfficeSnapshot.board` e o
+// O quadro junta os cards do Azure DevOps e do GitLab (lidos, só para leitura, pelas CLIs `az` e `glab`), os do Jira
+// Cloud (lidos por HTTPS, só GET, com o token do .env) e os cards locais. Nada daqui entra em `agents`, no feed nem vai ao Habblaud World: o resumo vai em `OfficeSnapshot.board` e o
 // resto sai pelas rotas /api/board/*.
 
-export type BoardSource = 'azure' | 'gitlab' | 'local';
+export type BoardSource = 'azure' | 'gitlab' | 'jira' | 'local';
 
 // Um card tem duas camadas de status, independentes e sempre mostradas lado a lado:
 //  - status na fonte: o que o Azure DevOps / GitLab dizem (ou o próprio quadro, nos cards locais). Vem do sync e
@@ -62,7 +62,8 @@ export interface LocalStatus {
  */
 export type Role = string;
 
-export type RepoFolderSource = 'manual' | 'remote' | 'link' | 'rule' | 'agent' | 'children';
+/** `label`: pela etiqueta `Função:Projeto` de um card do Jira (o projeto dá a pasta). */
+export type RepoFolderSource = 'manual' | 'remote' | 'link' | 'rule' | 'agent' | 'children' | 'label';
 
 /** Uma pasta de código de um card. `path`: o caminho absoluto; null se a pasta não está (mais) no disco. */
 export interface CardRepo {
@@ -79,7 +80,7 @@ export function isStoryType(type: string): boolean {
 
 /** Um card como a fonte devolve, já normalizado (server/board/sources/). */
 export interface NormalizedItem {
-  /** "ado:158327" | "gitlab:<host>:32641" | "local:<id>" */
+  /** "ado:158327" | "gitlab:<host>:32641" | "jira:<nome>:10042" | "local:<id>" */
   id: string;
   source: BoardSource;
   origin: string;
@@ -172,6 +173,30 @@ export interface BoardCard {
   children: ChildSummary[];
   /** Dados dos plugins para este card (id do plugin -> dados; shared/board-plugin.ts `cardExtras`). */
   plugins?: Record<string, unknown>;
+  /** Jira: as etiquetas `Função:Projeto` do card (elas saem de `tags`). */
+  work?: WorkLabel[];
+  /** Jira: o card não tem nenhuma etiqueta `Função:Projeto`. */
+  workMissing?: boolean;
+}
+
+/** Uma etiqueta `Função:Projeto` do Jira ("desenvolvimento:forseti"): o tipo do trabalho e o repositório. */
+export interface WorkLabel {
+  /** A etiqueta como está no Jira. */
+  label: string;
+  /** A função, com a primeira letra maiúscula ("Desenvolvimento"). */
+  fn: string;
+  /** O projeto em minúsculas ("forseti"): o nome da pasta do repositório. */
+  project: string;
+}
+
+const WORK_LABEL_RE = /^([A-Za-zÀ-ÿ]+):([A-Za-z0-9._-]+)$/;
+
+/** "desenvolvimento:forseti" -> {fn: "Desenvolvimento", project: "forseti"}; outra etiqueta -> null. */
+export function parseWorkLabel(label: string): WorkLabel | null {
+  const m = WORK_LABEL_RE.exec(label.trim());
+  if (!m) return null;
+  const fn = m[1]!.toLowerCase();
+  return { label, fn: fn.charAt(0).toUpperCase() + fn.slice(1), project: m[2]!.toLowerCase() };
 }
 
 export interface RepoInfo {
@@ -351,7 +376,7 @@ export interface BoardResponse {
 }
 
 /** Fontes do serviço de sync. As dos plugins têm o id "p:<plugin>:<fonte>". */
-export type CoreSyncSource = 'azure' | 'gitlab' | 'mrs';
+export type CoreSyncSource = 'azure' | 'gitlab' | 'jira' | 'mrs';
 export type SyncSourceId = CoreSyncSource | `p:${string}`;
 
 export interface SyncSourceState {

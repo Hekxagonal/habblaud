@@ -9,7 +9,8 @@
 //   ?mr=<id>            abre a aba de merge requests com os detalhes desse MR
 //   ?dia=<AAAA-MM-DD>   o dia de referência dos plugins (sem ele, hoje)
 //   ?f.<x>=...          os filtros do quadro: f.q (busca), f.s (fonte), f.p (projeto), f.t (tipo), f.pr (prioridade),
-//                       f.r (papel), f.st (estado na fonte), f.l (status local), f.rp (pasta), f.pin=1 (só fixados),
+//                       f.r (papel), f.st (estado na fonte), f.l (status local), f.rp (pasta), f.fn (a função da
+//                       etiqueta Função:Projeto do Jira), f.pin=1 (só fixados),
 //                       f.g=local (agrupar por status local), f.us=0 (mostrar os cards que já estão numa história).
 //                       Filtro com vários valores repete o parâmetro.
 //
@@ -43,7 +44,7 @@ export interface BoardUrlState {
 }
 
 /** Filtros com vários valores: nome no estado -> nome no endereço. */
-const LIST_PARAMS = { source: 's', project: 'p', type: 't', role: 'r', state: 'st', local: 'l', repo: 'rp' } as const;
+const LIST_PARAMS = { source: 's', project: 'p', type: 't', role: 'r', state: 'st', local: 'l', repo: 'rp', fn: 'fn' } as const;
 type ListKey = keyof typeof LIST_PARAMS;
 
 /** É um parâmetro do quadro (o resto do endereço não é nosso). */

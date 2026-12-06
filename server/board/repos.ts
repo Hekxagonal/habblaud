@@ -2,7 +2,7 @@
 // `reposRoot`, não há varredura nem pasta nenhuma.
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import type { BoardSource, RepoFolderSource } from '../../shared/board';
+import { parseWorkLabel, type BoardSource, type RepoFolderSource } from '../../shared/board';
 import type { BoardCtx } from './ctx';
 
 // --- Remotos ---------------------------------------------------------------------------------------------------------
@@ -173,22 +173,35 @@ export interface RepoContext {
   absPathByFolder: Map<string, string>;
   azureRepoKeyById: Map<string, string>;
   rules: RepoRuleRow[];
+  /** Último pedaço da pasta, em minúsculas ("forseti") -> a pasta ("runica-digital/forseti"); a primeira em ordem alfabética. */
+  folderByBasename: Map<string, string>;
+  /** Jira: nome do site ("runica") -> projeto da etiqueta -> pasta (`jira[].repoLabels` do board.json). */
+  jiraRepoLabels: Map<string, Record<string, string>>;
 }
 
 export function loadRepoContext(ctx: BoardCtx): RepoContext {
   // Sem `reposRoot` não há pastas: nem as de uma varredura antiga, nem as das regras.
-  if (!ctx.config().reposRoot) return { folderByKey: new Map(), absPathByFolder: new Map(), azureRepoKeyById: new Map(), rules: [] };
+  if (!ctx.config().reposRoot) {
+    return { folderByKey: new Map(), absPathByFolder: new Map(), azureRepoKeyById: new Map(), rules: [], folderByBasename: new Map(), jiraRepoLabels: new Map() };
+  }
 
   const repoRows = ctx.db.all<RepoRow>('SELECT folder, abs_path, remote_url, remote_key, scanned_at FROM repos ORDER BY folder');
   const folderByKey = new Map<string, string>();
   // Dois checkouts do mesmo remoto: vale a primeira pasta (em ordem alfabética).
   for (const r of repoRows) if (r.remote_key && !folderByKey.has(r.remote_key)) folderByKey.set(r.remote_key, r.folder);
+  const folderByBasename = new Map<string, string>();
+  for (const r of repoRows) {
+    const base = (r.folder.split(/[\\/]/).pop() ?? r.folder).toLowerCase();
+    if (!folderByBasename.has(base)) folderByBasename.set(base, r.folder);
+  }
 
   return {
     folderByKey,
     absPathByFolder: new Map(repoRows.map((r) => [r.folder, r.abs_path])),
     azureRepoKeyById: new Map(ctx.db.all<{ id: string; remote_key: string }>('SELECT id, remote_key FROM azure_repos').map((r) => [r.id, r.remote_key])),
     rules: ctx.db.all<RepoRuleRow>('SELECT id, source, match, folder, position FROM repo_rules ORDER BY position'),
+    folderByBasename,
+    jiraRepoLabels: new Map(ctx.config().jira.map((j) => [j.name, j.repoLabels])),
   };
 }
 
@@ -224,6 +237,24 @@ export interface ResolvedFolder {
  * Ordem: escolhida à mão > remoto do GitLab > link de commit/PR/branch do Azure > regra > pasta em que uma sessão de
  * agente trabalhou no card.
  */
+/**
+ * Jira: as pastas das etiquetas `Função:Projeto` do card, na ordem das etiquetas. O projeto vira pasta pelo
+ * `repoLabels` do board.json ou, sem ele, pela pasta varrida cujo último pedaço tem o nome do projeto ("forseti" ->
+ * "runica-digital/forseti"). Projeto sem pasta (como um de marketing) não entra.
+ */
+export function workLabelFolders(card: Pick<RuleTarget, 'source' | 'tags'> & { origin: string }, repos: RepoContext): string[] {
+  if (card.source !== 'jira') return [];
+  const overrides = repos.jiraRepoLabels.get(card.origin) ?? {};
+  const folders: string[] = [];
+  for (const t of card.tags) {
+    const work = parseWorkLabel(t);
+    if (!work) continue;
+    const folder = overrides[work.project] ?? repos.folderByBasename.get(work.project);
+    if (folder && !folders.includes(folder)) folders.push(folder);
+  }
+  return folders;
+}
+
 export function resolveRepoFolder(
   card: RuleTarget & { origin: string; linkedRepoIds: string[] | null },
   local: { manual: string | null; agent: string | null },
@@ -231,6 +262,11 @@ export function resolveRepoFolder(
 ): ResolvedFolder {
   const manual = local.manual;
   if (manual) return { folder: manual, source: 'manual' };
+
+  if (card.source === 'jira') {
+    const folder = workLabelFolders(card, repos)[0];
+    if (folder) return { folder, source: 'label' };
+  }
 
   if (card.source === 'gitlab') {
     const folder = repos.folderByKey.get(`${card.origin}/${card.project}`.toLowerCase());

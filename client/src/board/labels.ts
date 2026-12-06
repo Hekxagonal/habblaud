@@ -3,13 +3,15 @@
 import { tr } from '../../../shared/i18n';
 import type { BoardColor, BoardSource, CardAnalysis, ClaudeStatus, RepoFolderSource, Role, SourceStatus } from '../../../shared/board';
 
-/** Nome da fonte ("Azure", "GitLab", "Local"). */
+/** Nome da fonte ("Azure", "GitLab", "Jira", "Local"). */
 export function sourceLabel(source: BoardSource): string {
   switch (source) {
     case 'azure':
       return 'Azure';
     case 'gitlab':
       return 'GitLab';
+    case 'jira':
+      return 'Jira';
     default:
       return tr('Local');
   }
@@ -107,6 +109,8 @@ export function repoSourceLabel(source: RepoFolderSource | null): string {
       return tr('pasta usada pelo agente');
     case 'children':
       return tr('pelos filhos da história');
+    case 'label':
+      return tr('pela etiqueta Função:Projeto');
     default:
       return '';
   }

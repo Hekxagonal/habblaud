@@ -123,7 +123,12 @@ const irisBridge = isTruthy(process.env.HABBLAUD_IRIS ?? '1') ? new IrisBridge({
 if (!irisBridge) setIrisActivities(false); // as chamadas ao MCP da Iris voltam a ser o "🔌 iris: ..." do original
 // Fork (Board): o quadro de cards (server/board/; docs/board.md). HABBLAUD_BOARD=0 desliga; sem node:sqlite fica desligado.
 const boardSvc = isTruthy(process.env.HABBLAUD_BOARD ?? '1')
-  ? createBoardService({ dataDir: config.dataDir, inDocker: config.inDocker, onChange: () => late.office?.markDirty() })
+  ? createBoardService({
+      dataDir: config.dataDir,
+      inDocker: config.inDocker,
+      onChange: () => late.office?.markDirty(),
+      envFile: join(config.rootDir, '.env'), // as chaves BOARD_* (o token do Jira)
+    })
   : undefined;
 const office = new Office({
   names,

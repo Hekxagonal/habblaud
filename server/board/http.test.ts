@@ -573,6 +573,8 @@ describe('/api/board: quem pode chamar o quê', () => {
       'page POST /storage/cleanup',
       'page POST /storage/vacuum',
       'read GET /plugins',
+      'iris GET /jira/search',
+      'iris GET /jira/users',
       'iris POST /import',
     ]);
   });

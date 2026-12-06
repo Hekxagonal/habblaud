@@ -82,6 +82,14 @@ E na Iris:
   a entrega ao callback dela (`{kind: 'answer', id, answers}` ou `{kind: 'answer', id, decline: true}`); vale a
   primeira resposta entre o chat dela no PC, o celular e o escritório (a Iris devolve 409 para as outras). Respondida,
   a pergunta fica minimizada na conversa, com o que foi escolhido.
+- **Jira da Runica Digital:** o quadro lê o Jira com o token de leitura do Habblaud ([board.md](board.md), seção do
+  Jira), e a Iris busca nele pelas rotas do quadro `GET /api/board/jira/search` e `/jira/users` (só a Iris, pelo
+  loopback; nunca pela porta do celular). O que ela escreve não passa pelo Habblaud: ela comenta, cria e edita com a
+  conta e o token dela (`IRIS_JIRA_<NOME>_*` no `.env` da Iris). Comentar é na hora; criar e editar viram cartão de
+  permissão (o mesmo cartão das propostas da Saúde do PC, no chat dela e no celular) e só são feitos depois do clique.
+  Depois de criar ou editar, ela pede `POST /api/board/sync` com `{"sources": ["jira"]}` para os cards aparecerem logo.
+  Os agentes não escrevem no Jira: pedem à Iris pelo `iris_ask`. Código em `assistent-iris/src/main/jira/` e
+  `src/core/jira.ts`; o plano em `assistent-iris/docs/plano-jira-runica.md`.
 - **Entrada pelo celular liberada pela Iris:** com a ponte ligada e fora do Docker, a porta do celular
   (`npm run remote:setup`, `http/remote.ts`) deixa de usar usuário e senha. No app da Iris, o toque no ícone do
   escritório pede à Iris que libere o IP daquele celular por 24 horas; ela manda os IPs liberados no estado
@@ -102,6 +110,7 @@ Tipos em [`shared/iris.ts`](../shared/iris.ts).
 | Iris | `PUT /api/iris/state` | `IrisStatePush`: `{protocol: 1, name, mood, emotion, tasks[], workflowUrl, callback: {url, token}, questions?, phonePasses?, workflowSyncing?}` | `{ok, protocol}` |
 | Iris | `DELETE /api/iris/state` | — (a Iris fechou) | `{ok}` |
 | Iris | `POST /api/iris/say` | `IrisSayPush`: `{id?, text, emotion?, level?, replyTo?}` | `201 IrisLine` |
+| Iris | `GET /api/board/jira/search?jql=&site=&max=` e `GET /api/board/jira/users?query=&site=` | — (busca no Jira com o token do quadro, só leitura) | `{site, truncated, issues[]}` / `{site, users[]}` |
 | Iris | `GET /api/permissions/:id` e `POST /api/permissions/:id/decision` | as rotas do original (`PermissionDecision`), com o clique do usuário no chat da Iris ou no celular | `200`, ou `409`/`404` se outro lugar respondeu antes |
 | página | `POST /api/iris/messages` | `{text}` | `202 IrisLine` (entregue), `502` (falhou), `503` (Iris fora) |
 | página | `POST /api/iris/answer` | `IrisAnswerPush`: `{id, answers?, decline?}` | `{ok}`; `409` (já respondida em outro lugar), `400`, `404`, `503` |

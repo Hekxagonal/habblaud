@@ -14,6 +14,7 @@ import { boardSummaryParts } from './board';
 import { createBoardCli, type Exec } from './cli';
 import { createBoardConfigStore, type BoardConfig } from './config';
 import type { BoardCtx } from './ctx';
+import { createSecretReader } from './env';
 import { loadSqlite, openBoardDb, type BoardDb } from './db';
 import { createBoardRoutes, type BoardRoutes } from './http';
 import { refreshOpenMergeRequests, syncMergeRequests } from './mrs';
@@ -51,6 +52,11 @@ export interface BoardServiceDeps {
   /** Para os testes: o relógio e quem executa as CLIs (a lista só de leitura continua valendo). */
   now?: () => Date;
   exec?: Exec;
+  /** O .env da pasta do Habblaud, de onde saem as chaves `BOARD_*` (server/board/env.ts). */
+  envFile?: string;
+  /** Para os testes: o ambiente (padrão: process.env) e o fetch do Jira. */
+  env?: NodeJS.ProcessEnv;
+  fetch?: typeof fetch;
 }
 
 export interface BoardService {
@@ -110,6 +116,8 @@ export function createBoardService(deps: BoardServiceDeps): BoardService | undef
     dataDir: deps.dataDir,
     now,
     log: { info: (msg) => log.info(msg), warn: (msg) => log.warn(msg) },
+    secret: createSecretReader(deps.envFile, deps.env ?? process.env, () => now().getTime()),
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
   };
 
   let sync: BoardSync;

@@ -1,10 +1,13 @@
-// Fork (Board): os detalhes de um card direto da fonte (CLIs só de leitura): descrição, comentários e vínculos. Ficam
+// Fork (Board): os detalhes de um card direto da fonte (CLIs só de leitura; o Jira por HTTPS, só GET): descrição, comentários e vínculos. Ficam
 // guardados em item_source_cache (server/board/source-cache.ts) e só são lidos de novo quando o card muda lá. Usado por
 // GET /api/board/cards/find (sessões de agente, a Iris) e GET /api/board/items/:id/source (o modal).
 import type { SourceComment, SourceLink } from '../../shared/board';
 import type { ItemRow } from './cards';
+import type { JiraConfig } from './config';
 import { asArr, asNum, asObj, asStr, isObj, type BoardCtx } from './ctx';
+import { jiraReader } from './jira-http';
 import { looksLikeHtml } from './rich-text';
+import { jiraDate } from './sources/jira';
 
 export interface SourceDetails {
   title: string;
@@ -411,12 +414,82 @@ async function gitlabDetails(ctx: BoardCtx, host: string, projectPath: string, i
   };
 }
 
+// --- Jira ---------------------------------------------------------------------------------------------------------------
+
+const jiraJsonDate = (v: unknown): string => (typeof v === 'string' ? (jiraDate(v) ?? v) : '');
+
+/** Uma task do Jira pela chave ("SCRUM-12"), no site `cfg`: descrição e comentários (em HTML), pai, subtasks e vínculos. */
+async function jiraDetails(ctx: BoardCtx, cfg: JiraConfig, key: string): Promise<SourceDetails> {
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(key)) throw new Error(`chave do Jira inválida: ${key}`);
+  const reader = jiraReader(ctx, cfg);
+  const [issueRaw, commentsRaw] = await Promise.all([
+    reader.get(`/issue/${key}`, { fields: 'summary,status,issuetype,assignee,updated,description,issuelinks,subtasks,parent', expand: 'renderedFields' }),
+    reader.get(`/issue/${key}/comment`, { expand: 'renderedBody', orderBy: 'created', maxResults: 100 }),
+  ]);
+  if (!isObj(issueRaw) || typeof issueRaw.id !== 'string' || !isObj(issueRaw.fields)) throw unexpected('issue do Jira');
+  if (!isObj(commentsRaw) || !Array.isArray(commentsRaw.comments)) throw unexpected('comentários do Jira');
+  const f = issueRaw.fields;
+  const issueKey = asStr(issueRaw.key, key);
+  const rendered = asObj(issueRaw.renderedFields);
+  const description = typeof rendered.description === 'string' ? htmlToText(rendered.description, true) : '';
+  const idOf = (id: unknown) => `jira:${cfg.name}:${asStr(id)}`;
+
+  type Linked = { id: string; key: string; title: string | null; state: string | null; label: string };
+  const linked: Linked[] = [];
+  const add = (issue: unknown, label: string) => {
+    if (!isObj(issue) || typeof issue.key !== 'string') return;
+    const lf = asObj(issue.fields);
+    linked.push({ id: idOf(issue.id), key: issue.key, title: asStr(lf.summary) || null, state: asStr(asObj(lf.status).name) || null, label });
+  };
+  add(f.parent, 'Pai');
+  for (const sub of asArr(f.subtasks)) add(sub, 'Subtask');
+  for (const l of asArr(f.issuelinks).filter(isObj)) {
+    const type = asObj(l.type);
+    if (l.outwardIssue) add(l.outwardIssue, asStr(type.outward) || asStr(type.name) || 'Relacionado');
+    if (l.inwardIssue) add(l.inwardIssue, asStr(type.inward) || asStr(type.name) || 'Relacionado');
+  }
+  const ids = linked.map((l) => l.id);
+  const stored = new Set(ids.length ? ctx.db.all<{ id: string }>(`SELECT id FROM items WHERE id IN (${placeholders(ids.length)})`, ...ids).map((r) => r.id) : []);
+
+  return {
+    title: asStr(f.summary),
+    state: asStr(asObj(f.status).name),
+    type: asStr(asObj(f.issuetype).name, 'Task') || 'Task',
+    assignedTo: asStr(asObj(f.assignee).displayName) || null,
+    url: `https://${cfg.site}/browse/${issueKey}`,
+    changedAt: jiraJsonDate(f.updated),
+    sections: description ? [{ title: 'Descrição', text: description }] : [],
+    comments: commentsRaw.comments.flatMap((c): SourceComment[] => {
+      if (!isObj(c)) return [];
+      const body = typeof c.renderedBody === 'string' ? c.renderedBody : '';
+      if (!body.trim()) return [];
+      return [{ author: asStr(asObj(c.author).displayName, '?'), at: jiraJsonDate(c.created), format: 'html', content: body }];
+    }),
+    links: linked.map(
+      (l): SourceLink => ({
+        group: 'item',
+        label: l.label,
+        ref: l.key,
+        title: l.title,
+        state: l.state,
+        url: `https://${cfg.site}/browse/${l.key}`,
+        itemId: stored.has(l.id) ? l.id : null,
+      }),
+    ),
+  };
+}
+
 /** Card do banco -> detalhes lidos agora. Os cards locais não têm o que buscar. */
 export async function fetchSourceDetails(ctx: BoardCtx, item: ItemRow): Promise<SourceDetails | null> {
   if (item.source === 'azure') return azureDetails(ctx, item.id.replace(/^ado:/, ''), item.url, item.project);
   if (item.source === 'gitlab') {
     const iid = item.ref.split('#').pop()!;
     return gitlabDetails(ctx, item.origin, item.project, iid);
+  }
+  if (item.source === 'jira') {
+    const cfg = ctx.config().jira.find((j) => j.name === item.origin);
+    if (!cfg) throw new Error(`o site do Jira "${item.origin}" não está mais no board.json`);
+    return jiraDetails(ctx, cfg, item.ref);
   }
   return null;
 }
@@ -427,5 +500,9 @@ export async function fetchDetailsByUrl(ctx: BoardCtx, url: string): Promise<Sou
   if (azure) return azureDetails(ctx, azure[1]!, url);
   const gitlab = url.match(/^https?:\/\/([^/]+)\/(.+?)\/-\/(?:issues|work_items)\/(\d+)/i);
   if (gitlab) return gitlabDetails(ctx, gitlab[1]!.toLowerCase(), decodeURIComponent(gitlab[2]!), gitlab[3]!);
+  // Jira: só os sites do board.json (o token é deles).
+  const jira = url.match(/^https?:\/\/([^/?#]+).*?(?:\/browse\/|[?&]selectedIssue=)([A-Z][A-Z0-9_]*-\d+)/i);
+  const jiraCfg = jira && ctx.config().jira.find((j) => j.site === jira[1]!.toLowerCase());
+  if (jira && jiraCfg) return jiraDetails(ctx, jiraCfg, jira[2]!.toUpperCase());
   return null;
 }

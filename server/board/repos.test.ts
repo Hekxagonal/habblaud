@@ -5,7 +5,7 @@ import { join, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../test/fixtures';
 import { refreshRepoData } from './repos-sync';
-import { loadRepoContext, normalizeRemote, resolveRepoFolder, ruleMatches, scanRepos, toFolder, type RepoContext } from './repos';
+import { loadRepoContext, normalizeRemote, resolveRepoFolder, ruleMatches, scanRepos, toFolder, workLabelFolders, type RepoContext } from './repos';
 import { getBoardSettings, saveRepoRules } from './settings';
 import { createTestCtx } from './test-ctx';
 
@@ -66,6 +66,11 @@ describe('regras e escolha da pasta', () => {
         { id: 1, source: 'gitlab', match: 'carrinho', folder: 'so-gitlab', position: 0 },
         { id: 2, source: 'any', match: 'carrinho', folder: 'pela-regra', position: 1 },
       ],
+      folderByBasename: new Map([
+        ['forseti', 'runica/forseti'],
+        ['glitnir-cloud', 'runica/glitnir-cloud'],
+      ]),
+      jiraRepoLabels: new Map([['runica', { freyr: 'runica/freyr-docs' }]]),
     };
     const none = { manual: null, agent: null };
     const gitlab = { ...card, source: 'gitlab' as const, origin: 'gitlab.example.com', project: 'Acme/Loja/Web' };
@@ -79,6 +84,17 @@ describe('regras e escolha da pasta', () => {
     expect(resolveRepoFolder({ ...gitlab, project: 'acme/outro' }, none, repos)).toEqual({ folder: 'so-gitlab', source: 'rule' });
     expect(resolveRepoFolder({ ...card, title: 'Outra coisa' }, { manual: null, agent: 'do-agente' }, repos)).toEqual({ folder: 'do-agente', source: 'agent' });
     expect(resolveRepoFolder({ ...card, title: 'Outra coisa' }, none, repos)).toEqual({ folder: null, source: null });
+
+    // Jira: o projeto da etiqueta Função:Projeto dá a pasta (pelo último pedaço da pasta ou pelo repoLabels).
+    const jira = { ...card, title: 'Outra coisa', source: 'jira' as const, origin: 'runica', tags: ['by-iris', 'Desenvolvimento:Forseti', 'marketing:freyr'] };
+    expect(resolveRepoFolder(jira, none, repos)).toEqual({ folder: 'runica/forseti', source: 'label' });
+    expect(workLabelFolders(jira, repos)).toEqual(['runica/forseti', 'runica/freyr-docs']);
+    expect(resolveRepoFolder({ ...jira, tags: ['marketing:freyr'] }, none, repos)).toEqual({ folder: 'runica/freyr-docs', source: 'label' });
+    // Projeto sem pasta (e card sem etiqueta): segue para as regras e a pasta do agente.
+    expect(resolveRepoFolder({ ...jira, tags: ['marketing:runica'] }, { manual: null, agent: 'do-agente' }, repos)).toEqual({ folder: 'do-agente', source: 'agent' });
+    expect(resolveRepoFolder(jira, { manual: 'na-mao', agent: null }, repos)).toEqual({ folder: 'na-mao', source: 'manual' });
+    // O repoLabels é de cada site.
+    expect(workLabelFolders({ ...jira, origin: 'outro' }, repos)).toEqual(['runica/forseti']);
   });
 });
 

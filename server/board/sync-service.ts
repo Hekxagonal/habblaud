@@ -1,7 +1,7 @@
 // Fork (Board): o serviço de sync do quadro, um só para o servidor inteiro: o sync automático, os botões
 // "Sincronizar" e POST /api/board/sync (a Iris) passam todos por aqui.
 //
-//   - Uma lista de fontes que muda com o servidor rodando: "azure" e "gitlab" (os cards), "mrs" (os MRs/PRs) e as dos
+//   - Uma lista de fontes que muda com o servidor rodando: "azure", "gitlab" e "jira" (os cards), "mrs" (os MRs/PRs) e as dos
 //     plugins ("p:<plugin>:<fonte>"). Cada uma tem rótulo, tempo máximo e intervalo próprios.
 //   - Um sync por vez: nunca dois ao mesmo tempo. Quem pede fontes que o sync em andamento já cobre espera por ele e
 //     recebe o mesmo resultado, com `joined: true`. As outras fontes esperam numa fila de no máximo uma rodada, à qual
@@ -51,12 +51,12 @@ export interface SyncRunResult extends SyncResult {
 }
 
 export interface SyncSourceDef {
-  /** 'azure' | 'gitlab' | 'mrs' | 'p:<plugin>:<fonte>' */
+  /** 'azure' | 'gitlab' | 'jira' | 'mrs' | 'p:<plugin>:<fonte>' */
   id: SyncSourceId;
   /** Rótulo em PT, ex.: 'Azure DevOps'. */
   label: string;
   timeoutMs: number;
-  /** A chave no `syncIntervals` das configurações ('cards' para azure/gitlab/mrs). */
+  /** A chave no `syncIntervals` das configurações ('cards' para azure/gitlab/jira/mrs). */
   intervalKey: string;
   /** Em segundos. */
   interval: IntervalLimits;
@@ -441,14 +441,15 @@ export function createBoardSync(ctx: BoardCtx, opts: BoardSyncOptions = {}): Boa
 
 // Medido no My Workflow (sync_runs): os cards do Azure levam ~66 s em média (220 s no pior caso), os MRs do Azure
 // ~70 s (206 s), o GitLab ~4 s (40 s). O mais longo fica abaixo dos 240 s que a Iris espera.
-export const SYNC_TIMEOUTS_MS: Record<'azure' | 'gitlab' | 'mrs', number> = { azure: 180_000, gitlab: 90_000, mrs: 180_000 };
+export const SYNC_TIMEOUTS_MS: Record<'azure' | 'gitlab' | 'jira' | 'mrs', number> = { azure: 180_000, gitlab: 90_000, jira: 90_000, mrs: 180_000 };
 
 /** A atualização das pastas / links do Azure depois dos cards também tem teto. */
 const REPOS_TIMEOUT_MS = 45_000;
 
-const CARD_SOURCE_LABEL: Record<'azure' | 'gitlab', string> = { azure: 'Azure DevOps', gitlab: 'GitLab' };
+type CardSyncSource = 'azure' | 'gitlab' | 'jira';
+const CARD_SOURCE_LABEL: Record<CardSyncSource, string> = { azure: 'Azure DevOps', gitlab: 'GitLab', jira: 'Jira' };
 
-function cardRunner(ctx: BoardCtx, source: 'azure' | 'gitlab') {
+function cardRunner(ctx: BoardCtx, source: CardSyncSource) {
   return async (signal: AbortSignal): Promise<RunnerOutcome> => {
     const detail = await syncCardSource(ctx, source, signal);
     if (!detail.length) return { ok: true, changed: null, note: 'não configurado', detail };
@@ -466,12 +467,12 @@ function cardRunner(ctx: BoardCtx, source: 'azure' | 'gitlab') {
 }
 
 /**
- * Registra as fontes de cards do núcleo, "azure" e "gitlab", e a atualização das pastas depois delas (em
- * `extras.repos`). As duas entram sempre: o board.json pode mudar com o servidor rodando, e a fonte sem nada
+ * Registra as fontes de cards do núcleo, "azure", "gitlab" e "jira", e a atualização das pastas depois delas (em
+ * `extras.repos`). As três entram sempre: o board.json pode mudar com o servidor rodando, e a fonte sem nada
  * configurado responde `{ ok: true, changed: null, note: 'não configurado' }`.
  */
 export function registerCardSources(ctx: BoardCtx, sync: BoardSync): void {
-  for (const source of ['azure', 'gitlab'] as const) {
+  for (const source of ['azure', 'gitlab', 'jira'] as const) {
     sync.register({
       id: source,
       label: CARD_SOURCE_LABEL[source],
@@ -488,7 +489,7 @@ export function registerCardSources(ctx: BoardCtx, sync: BoardSync): void {
   }
 
   sync.onAfterRun(async (results) => {
-    if (!results.azure && !results.gitlab) return {};
+    if (!results.azure && !results.gitlab && !results.jira) return {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     const repos = await Promise.race([
       refreshReposAfterSync(ctx, !!results.azure?.ok),

@@ -5,7 +5,7 @@
 // Menus e listas abrem como popover (a camada de cima do navegador): fecham no Esc e no clique fora, e funcionam
 // dentro de um <dialog> modal (entram no próprio diálogo, senão ficariam inertes).
 import { intlLocale, tr } from '../../../shared/i18n';
-import type { BoardColor } from '../../../shared/board';
+import type { BoardCard, BoardColor } from '../../../shared/board';
 import type { PluginTag } from '../../../shared/board-plugin';
 import { h, iconButton, setAttr, setText } from '../ui/dom';
 import { formatDuration, normalizeSearch, relativeTime } from '../ui/format';
@@ -56,6 +56,17 @@ export function tagButton(opts: TagOptions, onClick: (ev: MouseEvent) => void): 
   tagParts(el, opts);
   el.classList.add('bd-tag--btn');
   return el;
+}
+
+/**
+ * As etiquetas `Função:Projeto` de um card do Jira ("Desenvolvimento · forseti") ou, sem nenhuma, o aviso. Vazio nos
+ * cards das outras fontes.
+ */
+export function workTags(card: Pick<BoardCard, 'work' | 'workMissing'>, cls?: string): HTMLSpanElement[] {
+  if (card.workMissing) {
+    return [tag({ text: tr('sem Função:Projeto'), color: 'orange', icon: ICONS.warn, class: cls, hint: tr('Card do Jira sem a etiqueta Função:Projeto (ex.: Desenvolvimento:forseti)') })];
+  }
+  return (card.work ?? []).map((w) => tag({ text: `${w.fn} · ${w.project}`, color: 'purple', class: cls, hint: tr('Função e projeto (etiqueta {0})', [w.label]) }));
 }
 
 /** A etiqueta de um plugin (shared/board-plugin.ts `PluginTag`). */

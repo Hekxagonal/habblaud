@@ -461,11 +461,12 @@ describe('registerCardSources', () => {
     return { ctx, sync };
   }
 
-  it('sem nada configurado: as duas fontes existem, respondem "não configurado" e o automático não as chama', async () => {
+  it('sem nada configurado: as três fontes existem, respondem "não configurado" e o automático não as chama', async () => {
     const { ctx, sync } = cards({});
     expect(sync.status().sources.map((s) => [s.id, s.label])).toEqual([
       ['azure', 'Azure DevOps'],
       ['gitlab', 'GitLab'],
+      ['jira', 'Jira'],
     ]);
     expect(sync.due()).toEqual([]);
     expect(sync.status().sources.every((s) => s.nextAutoAt === null)).toBe(true);
@@ -475,6 +476,7 @@ describe('registerCardSources', () => {
     expect(result.ok).toBe(true);
     expect(result.sources.azure).toMatchObject(outcome);
     expect(result.sources.gitlab).toMatchObject(outcome);
+    expect(result.sources.jira).toMatchObject(outcome);
     expect(result.nextAutoSyncAt).toBeNull();
     expect(ctx.db.all('SELECT id FROM sync_runs')).toEqual([]);
     expect(ctx.calls).toEqual([]);

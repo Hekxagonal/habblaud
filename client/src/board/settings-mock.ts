@@ -48,7 +48,7 @@ function candidates(now: number): Record<CleanupKind, CleanupItem[]> {
 
 export class MockSettings {
   /** O mapa de status depois do primeiro "salvar" (antes disso vale o que os cards mostram). */
-  private statusMap: Map<string, { source: 'azure' | 'gitlab'; sourceState: string; sourceStatus: SourceStatus }> | null = null;
+  private statusMap: Map<string, { source: 'azure' | 'gitlab' | 'jira'; sourceState: string; sourceStatus: SourceStatus }> | null = null;
   private repoRules: RepoRule[] | null = null;
   private intervals: Record<string, number> = {};
   private removed = new Set<string>();

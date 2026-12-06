@@ -23,7 +23,7 @@ import { renderRich } from './richtext';
 import { safeUrl } from './sanitize';
 import { BOARD_ICONS, paperKindOf, sourceIcon } from './sprites';
 import type { BoardDeps } from './types';
-import { button, checkbox, confirmDialog, dateOnly, dateTime, dialog, openPicker, pluginTag, popoverOpen, selectField, setButtonLabel, tag, whenText, type DialogHandle } from './ui';
+import { button, checkbox, confirmDialog, dateOnly, dateTime, dialog, openPicker, pluginTag, popoverOpen, selectField, setButtonLabel, tag, whenText, workTags, type DialogHandle } from './ui';
 import { TAB_SETTINGS } from './url';
 
 interface Loadable<T> {
@@ -35,7 +35,7 @@ interface Loadable<T> {
   loading: boolean;
 }
 
-const SOURCE_TAG_COLOR = { azure: 'blue', gitlab: 'orange', local: 'gray' } as const;
+const SOURCE_TAG_COLOR = { azure: 'blue', gitlab: 'orange', jira: 'purple', local: 'gray' } as const;
 
 /** O título de uma seção: plaquinha de madeira, com a fonte de pixels quando o texto cabe nela. */
 function heading(label: string, ...extra: Built[]): HTMLElement {
@@ -381,12 +381,14 @@ export class CardModal {
     if (card.createdByClaude) status.append(tag({ text: tr('criado por agente'), color: 'blue' }));
     for (const t of pluginTags) status.append(pluginTag(t));
 
+    const workList = workTags(card);
+    const work = workList.length ? h('div', { class: 'bd-card__row bd-card__work', attrs: { 'aria-label': tr('Função e projeto') } }, ...workList) : null;
     let labels: HTMLElement | null = null;
     if (card.tags.length) {
       labels = h('div', { class: 'bd-card__row bd-card__labels', attrs: { 'aria-label': tr('Tags') } });
       for (const t of card.tags) labels.append(h('span', { class: 'bd-label', text: t }));
     }
-    return [strip, h('div', { class: 'bd-cm__sheet-body' }, line, status, labels)];
+    return [strip, h('div', { class: 'bd-cm__sheet-body' }, line, status, work, labels)];
   }
 
   /** Fork (Iris): pede à Iris, no chat dela, a investigação do card. */

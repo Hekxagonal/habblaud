@@ -15,6 +15,7 @@ describe('parseBoardConfig', () => {
     expect(parseBoardConfig({})).toEqual({
       azure: undefined,
       gitlab: [],
+      jira: [],
       doneWindowDays: 14,
       mergeRequestDays: 30,
       reposRoot: null,

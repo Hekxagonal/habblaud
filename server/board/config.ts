@@ -1,6 +1,7 @@
 // Fork (Board): a configuração do quadro, <dataDir>/board.json. É onde fica tudo o que é de quem usa: a organização do
-// Azure DevOps, os hosts do GitLab, as identidades, os campos e rótulos próprios do time e os plugins ligados. O
-// arquivo é local e nunca entra no repositório (docs/board.md tem um exemplo sem dados de ninguém).
+// Azure DevOps, os hosts do GitLab, os sites do Jira, as identidades, os campos e rótulos próprios do time e os plugins
+// ligados. O arquivo é local e nunca entra no repositório (docs/board.md tem um exemplo sem dados de ninguém). Segredo
+// nenhum fica aqui: o token do Jira vem do .env (server/board/env.ts).
 //
 // Sem o arquivo, o quadro abre só com os cards locais.
 import { readFileSync, statSync } from 'node:fs';
@@ -44,9 +45,37 @@ export interface GitlabHostConfig {
   priorityLabels: Record<string, number>;
 }
 
+/**
+ * Um site do Jira Cloud. O token e o cloudId não ficam aqui: vêm do ambiente ou do .env da pasta do Habblaud, nas chaves
+ * `BOARD_JIRA_<NOME>_TOKEN` e `BOARD_JIRA_<NOME>_CLOUD_ID` (server/board/env.ts).
+ */
+export interface JiraConfig {
+  /** "runica": dá o `origin` dos cards, o id ("jira:runica:10042") e o nome das chaves do .env. */
+  name: string;
+  /** "runicadigital.atlassian.net" (o endereço dos links). */
+  site: string;
+  /** O e-mail da conta dona do token (autenticação Basic com o token). */
+  authEmail: string;
+  /** Quem sou eu no Jira, para os papéis: o accountId ou o e-mail (o accountId é achado pela busca de usuários). */
+  me: { email: string | null; accountId: string | null };
+  /** As chaves dos espaços lidos ("SCRUM"). */
+  projects: string[];
+  /** "project": todas as tasks dos espaços (padrão); "mine": só as em que sou responsável ou relator. */
+  scope: 'project' | 'mine';
+  /** Prioridade do Jira (nome em minúsculas) -> 1 alta … 4 baixa. */
+  priorityMap: Record<string, number>;
+  /** O campo de sprint ("customfield_10020"); null = achado pela lista de campos. */
+  sprintField: string | null;
+  /** Projeto da etiqueta `Função:Projeto` -> pasta (relativa ao reposRoot), quando o nome da pasta não é o do projeto. */
+  repoLabels: Record<string, string>;
+  /** Teto de tasks por sync. */
+  maxIssues: number;
+}
+
 export interface BoardConfig {
   azure?: AzureConfig;
   gitlab: GitlabHostConfig[];
+  jira: JiraConfig[];
   /** Concluídos há mais de N dias saem do quadro. */
   doneWindowDays: number;
   /** A tela de MRs mostra os com atividade nos últimos N dias. */
@@ -183,6 +212,75 @@ function parseGitlab(raw: unknown): GitlabHostConfig[] {
   });
 }
 
+export const DEFAULT_JIRA_PRIORITIES: Record<string, number> = { highest: 1, high: 2, medium: 3, low: 4, lowest: 4 };
+
+/** A chave de um espaço do Jira ("SCRUM"): entra no JQL, então só o que uma chave pode ter. */
+export const JIRA_KEY_RE = /^[A-Z][A-Z0-9_]{0,19}$/;
+
+function parseJira(raw: unknown): JiraConfig[] {
+  if (raw === undefined || raw === null) return [];
+  const list = Array.isArray(raw) ? raw : [raw];
+  const names = new Set<string>();
+  return list.map((j, i) => {
+    const at = `jira[${i}]`;
+    if (!isObj(j)) throw new BoardConfigError(`board.json: ${at} inválido`);
+    const name = str(j.name, `${at}.name`).toLowerCase();
+    // O nome vira parte das chaves do .env (BOARD_JIRA_<NOME>_TOKEN) e do id dos cards.
+    if (!/^[a-z][a-z0-9_]{0,30}$/.test(name)) throw new BoardConfigError(`board.json: ${at}.name tem que ter só letras minúsculas, dígitos e _ (ex.: "runica")`);
+    if (names.has(name)) throw new BoardConfigError(`board.json: ${at}.name repetido: "${name}"`);
+    names.add(name);
+    const site = str(j.site, `${at}.site`).toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (!/^[a-z0-9.-]+$/.test(site)) throw new BoardConfigError(`board.json: ${at}.site tem que ser só o host (ex.: "empresa.atlassian.net")`);
+    const authEmail = str(j.authEmail, `${at}.authEmail`);
+    const me = isObj(j.me) ? j.me : {};
+    const email = optStr(me.email, `${at}.me.email`);
+    const accountId = optStr(me.accountId, `${at}.me.accountId`);
+    if (!email && !accountId) throw new BoardConfigError(`board.json: ${at}.me precisa de email ou accountId`);
+    if (!Array.isArray(j.projects) || !j.projects.length) throw new BoardConfigError(`board.json: ${at}.projects tem que ser uma lista de chaves de espaço (ex.: ["SCRUM"])`);
+    const projects = [
+      ...new Set(
+        j.projects.map((p, k) => {
+          const key = str(p, `${at}.projects[${k}]`).toUpperCase();
+          if (!JIRA_KEY_RE.test(key)) throw new BoardConfigError(`board.json: ${at}.projects[${k}] não é uma chave de espaço: "${key}"`);
+          return key;
+        }),
+      ),
+    ];
+    const scope = j.scope === undefined || j.scope === null ? 'project' : j.scope;
+    if (scope !== 'project' && scope !== 'mine') throw new BoardConfigError(`board.json: ${at}.scope tem que ser "project" ou "mine"`);
+    let priorityMap = DEFAULT_JIRA_PRIORITIES;
+    if (j.priorityMap !== undefined && j.priorityMap !== null) {
+      if (!isObj(j.priorityMap)) throw new BoardConfigError(`board.json: ${at}.priorityMap tem que ser um objeto {"nome": 1..4}`);
+      priorityMap = { ...DEFAULT_JIRA_PRIORITIES };
+      for (const [k, v] of Object.entries(j.priorityMap)) {
+        if (typeof v !== 'number' || v < 1 || v > 4) throw new BoardConfigError(`board.json: ${at}.priorityMap["${k}"] tem que ser de 1 a 4`);
+        priorityMap[k.trim().toLowerCase()] = v;
+      }
+    }
+    const sprintField = optStr(j.sprintField, `${at}.sprintField`);
+    if (sprintField && !/^customfield_\d+$/.test(sprintField)) throw new BoardConfigError(`board.json: ${at}.sprintField tem que ser "customfield_<número>"`);
+    const repoLabels: Record<string, string> = {};
+    if (j.repoLabels !== undefined && j.repoLabels !== null) {
+      if (!isObj(j.repoLabels)) throw new BoardConfigError(`board.json: ${at}.repoLabels tem que ser um objeto {"projeto": "pasta"}`);
+      for (const [k, v] of Object.entries(j.repoLabels)) {
+        repoLabels[k.trim().toLowerCase()] = str(v, `${at}.repoLabels["${k}"]`).replace(/\\/g, '/').replace(/\/+$/, '');
+      }
+    }
+    return {
+      name,
+      site,
+      authEmail,
+      me: { email, accountId },
+      projects,
+      scope,
+      priorityMap,
+      sprintField,
+      repoLabels,
+      maxIssues: posInt(j.maxIssues, 500, `${at}.maxIssues`, 2000),
+    };
+  });
+}
+
 function parsePlugins(raw: unknown): BoardConfig['plugins'] {
   if (raw === undefined || raw === null) return {};
   if (!isObj(raw)) throw new BoardConfigError('board.json: plugins tem que ser um objeto {"<id>": {"enabled": true}}');
@@ -212,6 +310,7 @@ export function parseBoardConfig(raw: unknown): BoardConfig {
   return {
     azure: parseAzure(raw.azure),
     gitlab: parseGitlab(raw.gitlab),
+    jira: parseJira(raw.jira),
     doneWindowDays: posInt(raw.doneWindowDays, 14, 'doneWindowDays', 3650),
     mergeRequestDays: posInt(raw.mergeRequestDays, 30, 'mergeRequestDays', 3650),
     reposRoot: reposRoot ? resolve(reposRoot) : null,

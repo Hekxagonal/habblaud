@@ -10,7 +10,7 @@ import type { BoardDeps } from './types';
 import { button, checkbox, dialog, segmented, selectField, setButtonLabel, textInput, type Checkbox, type DialogHandle, type Segmented, type SelectField } from './ui';
 
 /** Os filtros de vários valores que a janela mostra, na ordem dos campos. */
-type ListField = 'source' | 'project' | 'repo' | 'state' | 'local' | 'type' | 'priority' | 'role';
+type ListField = 'source' | 'project' | 'repo' | 'fn' | 'state' | 'local' | 'type' | 'priority' | 'role';
 
 export class FilterBar {
   readonly el: HTMLElement;
@@ -134,6 +134,7 @@ export class FilterBar {
       list(tr('Fonte'), 'source', tr('Todas')),
       list(tr('Projeto'), 'project'),
       list(tr('Pasta do código'), 'repo', tr('Todas')),
+      list(tr('Função'), 'fn', tr('Todas')),
       list(tr('Status na fonte'), 'state'),
       list(tr('Status local'), 'local'),
       list(tr('Tipo'), 'type'),

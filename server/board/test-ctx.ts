@@ -16,6 +16,9 @@ export interface TestCtxOptions {
   cli?: TestCliHandler;
   /** Relógio parado nesta hora. Sem isto, a hora de verdade. */
   now?: Date;
+  /** As chaves `BOARD_*` (o .env de mentira) e o fetch do Jira. */
+  secrets?: Record<string, string>;
+  fetch?: typeof fetch;
 }
 
 export interface TestCtx extends BoardCtx {
@@ -71,6 +74,8 @@ export function createTestCtx(opts: TestCtxOptions = {}): TestCtx {
     dataDir: '',
     now: () => new Date(fixed ?? Date.now()),
     log: { info: (msg) => logs.push(`info: ${msg}`), warn: (msg) => logs.push(`warn: ${msg}`) },
+    secret: (key) => opts.secrets?.[key],
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
     calls,
     logs,
     setNow: (now) => {
