@@ -164,6 +164,10 @@ Repositórios com escrita**. Vale para repositórios seus; os MRs do Azure DevOp
 - **Mergear:** sem volta. Exige `confirm: true` e o `sha` da ponta do PR que a tela mostrou (`headSha`); se o PR ganhou
   commit depois, o GitHub recusa. Sempre merge commit. Rascunho e PR fechado são recusados antes. Um pedido que se
   declara da Iris (`via: "iris"`) é recusado: a Iris não mergeia.
+- **O merge espera o job da versão:** se o repositório tem o workflow `versao.yml` (o que grava o número da versão
+  depois de cada merge) e há uma execução dele que ainda não terminou, em qualquer branch, o merge é recusado (409)
+  até ela terminar. A tela pergunta por `GET /api/board/merge-requests/:id/merge-check` e deixa o botão desligado,
+  com o motivo ao lado. Repositório sem esse workflow não bloqueia; se não der para conferir, bloqueia.
 - **Depois de escrever**, o PR é relido do GitHub e a cópia dos comentários é descartada. A resposta
   (`MrWriteResponse`) traz o MR atualizado. Uma recusa do GitHub volta como 502 com o motivo.
 - **Registro:** cada pedido, aceito ou recusado pelo GitHub, fica em `mr_writes` (`GET /api/board/mr-writes`), com a
@@ -243,6 +247,7 @@ ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede
 | página | `POST /api/board/merge-requests/:id/comments` | `MrCommentRequest`: comenta no PR ou responde a um comentário de revisão (201) |
 | página | `PATCH /api/board/merge-requests/:id` | `MrEditRequest`: título, descrição, destino, fechar, reabrir e revisores |
 | página | `POST /api/board/merge-requests/:id/review` | `MrReviewRequest`: aprovar, pedir mudanças ou comentar |
+| todos | `GET /api/board/merge-requests/:id/merge-check` | `MrMergeCheckResponse`: `blocked` diz por que o merge tem que esperar (o job `versao.yml` do repositório ainda roda), ou null |
 | página | `POST /api/board/merge-requests/:id/merge` | `MrMergeRequest`: mergeia, com `confirm: true` e o `sha` da tela |
 | todos | `GET /api/board/mr-writes` | As últimas escritas pedidas (`MrWriteLogEntry`) |
 | todos | `GET /api/board/sync/status` | `SyncStatusResponse` |

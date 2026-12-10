@@ -1,6 +1,7 @@
 // Fork (Board): a escrita em PRs do GitHub: só nos repositórios da lista de escrita, só as operações conhecidas, com o
 // PR relido depois e cada pedido registrado. O que é recusado não chega ao GitHub.
 import { describe, expect, it } from 'vitest';
+import { CliError } from '../cli';
 import { BoardError } from '../ctx';
 import { updateBoardSettings } from '../settings';
 import type { TestCtx } from '../test-ctx';
@@ -8,7 +9,7 @@ import { getMrComments } from './comments';
 import { listMergeRequests, syncMergeRequests } from './sync';
 import { insertMr } from './util';
 import { mrCtx, NOW, type FakeCli } from './test-fixtures';
-import { commentOnMr, editMr, listMrWrites, mergeMr, reviewMr } from './write';
+import { commentOnMr, editMr, listMrWrites, mergeCheck, mergeMr, reviewMr } from './write';
 import { getMrWriteRepos } from './write-list';
 
 const SHA = 'a'.repeat(40);
@@ -48,6 +49,8 @@ interface Setup {
   /** O que a escrita devolve (ou lança). */
   onWrite?: (method: string, endpoint: string) => unknown;
   writable?: string[];
+  /** O que a leitura das execuções do workflow da versão devolve (ou lança). Sem isto, nenhuma execução. */
+  versionRuns?: () => unknown;
 }
 
 async function setup(s: Setup): Promise<TestCtx> {
@@ -58,6 +61,7 @@ async function setup(s: Setup): Promise<TestCtx> {
     if (/\/pulls\?state=open/.test(endpoint)) return endpoint.includes('loja-web') && s.pr.state === 'open' ? [s.pr] : [];
     if (/\/pulls\?state=closed/.test(endpoint)) return [];
     if (endpoint === 'repos/acme/loja-web/pulls/12') return s.pr;
+    if (endpoint.includes('/actions/workflows/versao.yml/runs')) return s.versionRuns?.() ?? { total_count: 0, workflow_runs: [] };
     return [];
   };
   const ctx = mrCtx(cli, CONFIG);
@@ -263,6 +267,38 @@ describe('mergeMr', () => {
     await refused(mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true }), 409, /rascunho/);
     ctx.db.run("UPDATE merge_requests SET draft = 0, status = 'closed'");
     await refused(mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true }), 409, /não está aberto/);
+    expect(writes(ctx)).toEqual([]);
+  });
+
+  it('o job da versão ainda roda no repositório: o merge fica bloqueado até ele terminar', async () => {
+    let runs: unknown[] = [
+      { name: 'Versão', status: 'completed', conclusion: 'success', display_title: 'Corrige o frete (#11)' },
+      { name: 'Versão', status: 'in_progress', conclusion: null, display_title: 'Novo catálogo (#10)' },
+    ];
+    const ctx = await setup({ pr: githubPr(), versionRuns: () => ({ total_count: runs.length, workflow_runs: runs }) });
+    expect((await mergeCheck(ctx, 'loja-web#12')).blocked).toMatch(/"Versão" ainda está rodando em acme\/loja-web \(Novo catálogo \(#10\)\)/);
+    await refused(mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true }), 409, /bloqueado até ele terminar/);
+    expect(writes(ctx)).toEqual([]);
+    runs = [{ name: 'Versão', status: 'queued' }];
+    expect((await mergeCheck(ctx, 'loja-web#12')).blocked).toMatch(/ainda está rodando/);
+    runs = [{ name: 'Versão', status: 'completed', conclusion: 'failure' }];
+    expect(await mergeCheck(ctx, 'loja-web#12')).toEqual({ blocked: null });
+    await mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true });
+    expect(writes(ctx)).toHaveLength(1);
+  });
+
+  it('repositório sem o workflow da versão não bloqueia; se não der para conferir, bloqueia', async () => {
+    let fail: Error = new CliError('gh saiu com código 1: gh: Not Found (HTTP 404)', 'gh', [], 'gh: Not Found (HTTP 404)');
+    const ctx = await setup({
+      pr: githubPr(),
+      versionRuns: () => {
+        throw fail;
+      },
+    });
+    expect(await mergeCheck(ctx, 'loja-web#12')).toEqual({ blocked: null });
+    fail = new CliError('gh saiu com código 1: error connecting to api.github.com', 'gh', [], 'error connecting to api.github.com');
+    expect((await mergeCheck(ctx, 'loja-web#12')).blocked).toMatch(/não deu para conferir o job da versão em acme\/loja-web: error connecting/);
+    await refused(mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true }), 409, /não deu para conferir/);
     expect(writes(ctx)).toEqual([]);
   });
 

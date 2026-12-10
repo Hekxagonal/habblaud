@@ -2,7 +2,7 @@
 // Ana Souza e Bruno Lima, gitlab.example.com) e mora na memória da página: nada vai ao servidor. Os cards cobrem cada
 // estado visual (as três fontes, as cinco colunas, história com e sem filhos, os selos do agente, status manual,
 // fixado, anotações, prioridade, checklist, estado sem mapa, sem pasta) e um plugin pequeno usa todos os pontos da API.
-import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type CardRepo, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type MrEditRequest, type MrWriteResponse, type SourceComment, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
+import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type CardRepo, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type MrEditRequest, type MrMergeCheckResponse, MrWriteResponse, type SourceComment, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
 import type { BoardClientPlugin, BoardClientPluginFactory } from '../../../shared/board-plugin';
 import type { BoardApi, NewLocalCard } from './api';
 import { MOCK_IRIS_NOTE, mockItemDetails, mockItemSource } from './modal-mock';
@@ -503,6 +503,12 @@ export class MockApi implements BoardApi {
       ...(patch.state === 'closed' ? { status: 'closed' as const, sourceState: 'closed', closedAt: new Date(this.now()).toISOString(), mergeStatus: null } : {}),
       ...(patch.state === 'open' ? { status: 'open' as const, sourceState: 'open', closedAt: null, mergeStatus: 'clean' } : {}),
     }));
+  }
+
+  /** Na demonstração nenhum job de versão está rodando. */
+  async mrMergeCheck(): Promise<MrMergeCheckResponse> {
+    await wait(150);
+    return { blocked: null };
   }
 
   mrMerge(id: string, sha: string): Promise<MrWriteResponse> {

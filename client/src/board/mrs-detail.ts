@@ -6,7 +6,9 @@
 //
 // Num PR do GitHub de um repositório da lista de escrita (`mr.writable`), na página do próprio computador, a janela
 // também escreve: logo abaixo da folha, os botões Mergear, Editar e Fechar/Reabrir (os dois que não têm volta fácil
-// pedem confirmação); no fim dos comentários, o campo para comentar.
+// pedem confirmação); no fim dos comentários, o campo para comentar. O Mergear fica desligado enquanto o servidor diz
+// que o merge tem que esperar (o job que grava a versão ainda roda no repositório): a janela pergunta ao abrir, de
+// novo a cada poucos segundos enquanto está bloqueado, e mais uma vez no clique.
 //
 // A descrição e os comentários vêm da fonte e não são confiáveis: passam pelo texto rico do quadro (board/richtext.ts
 // e board/sanitize.ts, os mesmos do modal do card). Nada entra por innerHTML.
@@ -45,6 +47,9 @@ interface TimeRef {
   format?: (when: string) => string;
 }
 
+/** De quanto em quanto tempo a janela pergunta de novo se o merge já pode ir, enquanto está bloqueado. */
+const MERGE_CHECK_MS = 10_000;
+
 type Busy = 'comment' | 'edit' | 'state' | 'merge';
 type SectionKey = 'sheet' | 'actions' | 'info' | 'links' | 'description' | 'comments' | 'footer' | 'notice';
 const NO_SIGS = (): Record<SectionKey, string> => ({ sheet: '', actions: '', info: '', links: '', description: '', comments: '', footer: '', notice: '' });
@@ -66,6 +71,9 @@ export class MrDetail {
   /** O comentário que está sendo escrito (sobrevive aos redesenhos) e a escrita em andamento. */
   private draft = '';
   private busy: Busy | null = null;
+  /** O que o servidor disse sobre o merge do PR aberto: `blocked` undefined enquanto a primeira resposta não chega. */
+  private check: { id: string; blocked: string | null | undefined } | null = null;
+  private checkTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** `entryOf`: o MR com o status já decidido (núcleo ou plugin); undefined se não está na lista. */
   constructor(
@@ -81,6 +89,7 @@ export class MrDetail {
         // Fechado pelo X, pelo Esc ou pelo clique fora: o endereço acompanha.
         const was = this.id;
         this.id = null;
+        this.stopCheck();
         this.mrs.watchComments(null);
         if (was && this.deps.url.state.mr === was) this.deps.openMr(null);
       },
@@ -115,6 +124,7 @@ export class MrDetail {
 
   close(): void {
     this.id = null;
+    this.stopCheck();
     this.mrs.watchComments(null);
     this.handle.close();
   }
@@ -160,7 +170,10 @@ export class MrDetail {
     const canWrite = !!mr.writable && this.deps.canWrite();
 
     this.setSection('sheet', JSON.stringify([base, tags]), () => this.buildSheet(entry, tags));
-    this.setSection('actions', JSON.stringify([base, canWrite, this.busy]), () => this.buildActions(mr, canWrite));
+    if (canWrite && mr.status === 'open') {
+      if (this.check?.id !== id) void this.runCheck(id);
+    } else this.stopCheck();
+    this.setSection('actions', JSON.stringify([base, canWrite, this.busy, this.check]), () => this.buildActions(mr, canWrite));
     this.setSection('info', JSON.stringify([base, fields]), () => this.buildInfo(entry, fields));
     this.setSection('links', JSON.stringify(mr.links), () => this.buildLinks(mr.links));
     this.setSection('description', mr.description ?? '', () => this.buildDescription(mr.description));
@@ -247,8 +260,11 @@ export class MrDetail {
     const nodes: Node[] = [];
     let note: string | null = null;
     if (mr.status === 'open') {
-      note = this.mergeBlock(mr);
-      nodes.push(this.actButton('merge', this.busy === 'merge' ? tr('Mergeando…') : tr('Mergear'), 'write-merge', () => void this.merge(mr), { disabled: !!note, title: note ?? tr('Mergear em {0} (pede confirmação)', [mr.targetBranch]) }));
+      // O que o PR já mostra (rascunho, conflito) vem antes do que o servidor conferiu (o job da versão).
+      const checked = this.check?.id === mr.id ? this.check.blocked : undefined;
+      note = this.mergeBlock(mr) ?? checked ?? null;
+      const checking = !note && checked === undefined;
+      nodes.push(this.actButton('merge', this.busy === 'merge' ? tr('Mergeando…') : tr('Mergear'), 'write-merge', () => void this.merge(mr), { disabled: !!note || checking, title: note ?? (checking ? tr('Conferindo se o merge pode ir…') : tr('Mergear em {0} (pede confirmação)', [mr.targetBranch])) }));
     }
     nodes.push(this.actButton('edit', tr('Editar'), 'write-edit', () => this.openEdit(mr), { title: tr('Mudar o título, a descrição ou a branch de destino no GitHub') }));
     const closing = mr.status === 'open';
@@ -466,9 +482,38 @@ export class MrDetail {
     await this.write('state', () => this.deps.api.mrEdit(mr.id, { state: closing ? 'closed' : 'open' }), closing ? tr('{0} fechado no GitHub', [mr.ref]) : tr('{0} reaberto no GitHub', [mr.ref]));
   }
 
+  /** Pergunta ao servidor se o merge do PR pode ir, e repete enquanto a resposta for "espere". */
+  private async runCheck(id: string): Promise<string | null> {
+    if (this.checkTimer) clearTimeout(this.checkTimer);
+    this.checkTimer = null;
+    if (this.check?.id !== id) this.check = { id, blocked: undefined };
+    let blocked: string | null;
+    try {
+      blocked = (await this.deps.api.mrMergeCheck(id)).blocked;
+    } catch (err) {
+      blocked = tr('Não deu para conferir se o merge pode ir: {0}', [(err as Error).message]);
+    }
+    // A janela mudou de MR (ou fechou) enquanto a resposta vinha.
+    if (this.id !== id || this.check?.id !== id) return blocked;
+    this.check = { id, blocked };
+    if (blocked) this.checkTimer = setTimeout(() => void this.runCheck(id), MERGE_CHECK_MS);
+    this.render();
+    return blocked;
+  }
+
+  private stopCheck(): void {
+    if (this.checkTimer) clearTimeout(this.checkTimer);
+    this.checkTimer = null;
+    this.check = null;
+  }
+
   private async merge(mr: MergeRequestView): Promise<void> {
     const sha = mr.headSha;
     if (!sha) return;
+    // Um job pode ter começado depois da última conferência.
+    const blocked = await this.runCheck(mr.id);
+    if (blocked) return this.deps.toast('warn', blocked);
+    if (this.id !== mr.id) return;
     const ok = await confirmDialog(this.deps.root, {
       title: tr('Mergear {0}?', [mr.ref]),
       text: tr('"{0}": a branch {1} entra em {2} com um merge commit (ponta {3}). Isto não tem volta. Se o PR ganhou commit depois do que está na tela, o GitHub recusa.', [mr.title, mr.sourceBranch, mr.targetBranch, sha.slice(0, 12)]),

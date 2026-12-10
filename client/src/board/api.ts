@@ -14,7 +14,7 @@ import type {
   MergeRequestsResponse,
   MrCommentsResponse,
   MrEditRequest,
-  MrWriteResponse,
+  MrMergeCheckResponse, MrWriteResponse,
   SourceStatus,
   SyncResult,
   SyncSourceId,
@@ -82,6 +82,8 @@ export interface BoardApi {
   mrComment(id: string, body: string): Promise<MrWriteResponse>;
   /** PATCH /merge-requests/:id: título, descrição, destino, fechar ou reabrir. */
   mrEdit(id: string, patch: MrEditRequest): Promise<MrWriteResponse>;
+  /** GET /merge-requests/:id/merge-check: se o merge tem que esperar (o job da versão ainda roda). */
+  mrMergeCheck(id: string): Promise<MrMergeCheckResponse>;
   /** POST /merge-requests/:id/merge: mergeia o commit `sha` (o que a tela mostrou), já confirmado na tela. */
   mrMerge(id: string, sha: string): Promise<MrWriteResponse>;
   /** GET /sync/status */
@@ -174,6 +176,7 @@ export function httpApi(fetchImpl?: typeof fetch): BoardApi {
     mrComments: (id, refresh) => call('GET', `/merge-requests/${enc(id)}/comments${query({ refresh: refresh ? '1' : undefined })}`),
     mrComment: (id, body) => call('POST', `/merge-requests/${enc(id)}/comments`, { body: { body } }),
     mrEdit: (id, patch) => call('PATCH', `/merge-requests/${enc(id)}`, { body: patch }),
+    mrMergeCheck: (id) => call('GET', `/merge-requests/${enc(id)}/merge-check`),
     mrMerge: (id, sha) => call('POST', `/merge-requests/${enc(id)}/merge`, { body: { sha, confirm: true } }),
     syncStatus: () => call('GET', '/sync/status'),
     sync: (sources) => call('POST', '/sync', { body: sources?.length ? { sources } : {}, accept: isSyncResult }),

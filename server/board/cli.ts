@@ -50,8 +50,11 @@ function flag(args: string[], name: string): string | undefined {
 
 const startsWith = (args: string[], prefix: string[]) => prefix.every((part, i) => args[i] === part);
 
-/** O que o `gh api` pode ler de um repositório configurado: os PRs, os comentários deles e os commits (o CI). */
-const GH_ENDPOINT = /^repos\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/(?:pulls|issues|commits)(?:[/?]|$)/;
+/**
+ * O que o `gh api` pode ler de um repositório configurado: os PRs, os comentários deles, os commits (o CI) e as
+ * execuções de um workflow (o merge espera o job que grava a versão: mrs/write.ts).
+ */
+const GH_ENDPOINT = /^repos\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/(?:pulls|issues|commits|actions\/workflows\/[A-Za-z0-9._-]+\/runs)(?:[/?]|$)/;
 
 export interface ReadOnlyScope {
   /** Hosts do GitLab aceitos no --hostname (os do board.json e os que os plugins declararam). */
@@ -150,7 +153,7 @@ export function assertReadOnly(cli: Cli, args: string[], scope: ReadOnlyScope): 
       if (endpoint.startsWith('graphql')) deny('graphql usa POST');
       if (endpoint.split(/[/?]/).includes('..')) deny('caminho com ".."');
       const m = GH_ENDPOINT.exec(endpoint);
-      if (!m) deny('só os pulls, issues e commits de um repositório');
+      if (!m) deny('só os pulls, issues, commits e execuções de workflow de um repositório');
       const repos = new Set((scope.githubRepos ?? []).map((r) => r.toLowerCase()));
       if (!repos.has(`${m![1]}/${m![2]}`.toLowerCase())) deny('repositório fora dos configurados');
       return;

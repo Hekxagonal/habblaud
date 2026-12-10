@@ -567,6 +567,7 @@ describe('/api/board: quem pode chamar o quê', () => {
       'page POST /merge-requests/:id/comments',
       'page PATCH /merge-requests/:id',
       'page POST /merge-requests/:id/review',
+      'read GET /merge-requests/:id/merge-check',
       'page POST /merge-requests/:id/merge',
       'read GET /mr-writes',
       'read GET /sync/status',

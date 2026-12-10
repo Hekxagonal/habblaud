@@ -6,7 +6,7 @@
 // só deixa passar as operações conhecidas. Depois de escrever, o PR é relido da fonte e a cópia dos comentários é
 // descartada, para a tela mostrar o resultado sem esperar o sync. Cada pedido, aceito ou não pelo GitHub, fica em
 // `mr_writes`.
-import type { MergeRequestView, MrWriteLogEntry, MrWriteOp, MrWriteResponse, MrWriteVia } from '../../../shared/board';
+import type { MergeRequestView, MrMergeCheckResponse, MrWriteLogEntry, MrWriteOp, MrWriteResponse, MrWriteVia } from '../../../shared/board';
 import { firstErrorLine, CliError, type GhWriteMethod } from '../cli';
 import type { GithubConfig } from '../config';
 import { asStrOrNull, BoardError, isObj, type BoardCtx } from '../ctx';
@@ -199,6 +199,38 @@ export async function reviewMr(ctx: BoardCtx, idOrRef: string, raw: unknown): Pr
 }
 
 /**
+ * O workflow que grava o número da versão depois de cada merge (um commit na branch de destino e nas de baixo). Um
+ * merge feito enquanto ele roda sai sem esse commit, ou briga com ele pela linha da versão.
+ */
+export const VERSION_WORKFLOW = 'versao.yml';
+
+/**
+ * Por que o merge tem que esperar (null: pode ir): o repositório tem o workflow da versão e há uma execução dele que
+ * ainda não terminou, em qualquer branch. Sem o workflow (404), nada bloqueia. Se não der para conferir, bloqueia.
+ */
+async function versionJobBlock(ctx: BoardCtx, t: Target): Promise<string | null> {
+  let res: unknown;
+  try {
+    res = await ctx.cli.json('gh', ['api', `${t.base}/actions/workflows/${VERSION_WORKFLOW}/runs?per_page=30`], { timeoutMs: 20_000 });
+  } catch (err) {
+    if (err instanceof CliError && /404|not found/i.test(`${err.stderr} ${err.message}`)) return null;
+    return `não deu para conferir o job da versão em ${t.mr.project}: ${err instanceof CliError ? firstErrorLine(err.stderr) || err.message : errorMessage(err)}`;
+  }
+  const runs = isObj(res) && Array.isArray(res.workflow_runs) ? res.workflow_runs.filter(isObj) : [];
+  const active = runs.filter((r) => typeof r.status === 'string' && r.status !== 'completed');
+  if (!active.length) return null;
+  const first = active[0]!;
+  const name = asStrOrNull(first.name) ?? 'Versão';
+  const what = asStrOrNull(first.display_title);
+  return `o job "${name}" ainda está rodando em ${t.mr.project}${what ? ` (${what})` : ''}: o merge fica bloqueado até ele terminar`;
+}
+
+/** GET /api/board/merge-requests/:id/merge-check: a tela pergunta antes de oferecer o merge. */
+export async function mergeCheck(ctx: BoardCtx, idOrRef: string): Promise<MrMergeCheckResponse> {
+  return { blocked: await versionJobBlock(ctx, target(ctx, idOrRef)) };
+}
+
+/**
  * POST /api/board/merge-requests/:id/merge: mergeia o PR (merge commit) na versão que a tela mostrou. Sem volta: só a
  * página chama, com `confirm: true`, e a Iris não tem como pedir. Se o PR ganhou commit depois, o GitHub recusa.
  */
@@ -210,6 +242,8 @@ export async function mergeMr(ctx: BoardCtx, idOrRef: string, raw: unknown): Pro
   const t = target(ctx, idOrRef);
   if (t.mr.status !== 'open') throw new BoardError(409, `${t.mr.ref} não está aberto`);
   if (t.mr.draft) throw new BoardError(409, `${t.mr.ref} é um rascunho: marque como pronto no GitHub antes de mergear`);
+  const blocked = await versionJobBlock(ctx, t);
+  if (blocked) throw new BoardError(409, blocked);
   return perform(ctx, t, 'merge', 'page', `merge de ${sha.slice(0, 12)} em ${t.mr.targetBranch}`, [{ method: 'PUT', path: `pulls/${t.number}/merge`, body: { sha, merge_method: 'merge' } }]);
 }
 

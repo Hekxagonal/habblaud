@@ -148,6 +148,8 @@ export const BOARD_MRS_EN: Readonly<Record<string, string>> = {
   "Mergear": "Merge",
   "Mergear em {0} (pede confirmação)": "Merge into {0} (asks for confirmation)",
   "Ações no pull request": "Pull request actions",
+  "Conferindo se o merge pode ir…": "Checking whether the merge can go ahead…",
+  "Não deu para conferir se o merge pode ir: {0}": "Could not check whether the merge can go ahead: {0}",
 };
 
 export const BOARD_MRS_ES: Readonly<Record<string, string>> = {
@@ -299,6 +301,8 @@ export const BOARD_MRS_ES: Readonly<Record<string, string>> = {
   "Mergear": "Fusionar",
   "Mergear em {0} (pede confirmação)": "Fusionar en {0} (pide confirmación)",
   "Ações no pull request": "Acciones en el pull request",
+  "Conferindo se o merge pode ir…": "Comprobando si el merge puede seguir…",
+  "Não deu para conferir se o merge pode ir: {0}": "No se pudo comprobar si el merge puede seguir: {0}",
 };
 
 export const BOARD_MRS_FR: Readonly<Record<string, string>> = {
@@ -450,4 +454,6 @@ export const BOARD_MRS_FR: Readonly<Record<string, string>> = {
   "Mergear": "Fusionner",
   "Mergear em {0} (pede confirmação)": "Fusionner dans {0} (demande confirmation)",
   "Ações no pull request": "Actions sur la pull request",
+  "Conferindo se o merge pode ir…": "Vérification de la possibilité du merge…",
+  "Não deu para conferir se o merge pode ir: {0}": "Impossible de vérifier si le merge peut se faire : {0}",
 };

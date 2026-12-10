@@ -23,7 +23,7 @@ import { deleteAgentBadge, localCardsResponse, patchItemLocal, patchLocalCard, p
 import { BoardError, isObj, type BoardCtx } from './ctx';
 import { importFromMyWorkflow } from './import-mw';
 import { jiraSearchResponse, jiraUsersResponse } from './jira-routes';
-import { commentOnMr, editMr, listMergeRequests, listMrWrites, mergeMr, mergeRequestComments, reviewMr } from './mrs';
+import { commentOnMr, editMr, listMergeRequests, listMrWrites, mergeCheck, mergeMr, mergeRequestComments, reviewMr } from './mrs';
 import { mrWriteAvailable } from './mrs/write-list';
 import { getCardNotes, notesQueueResponse, postAnalysisResult, postInboxEntry, putAnalysisStatus, requestAnalysis } from './notes';
 import type { PluginHost } from './plugins';
@@ -185,6 +185,7 @@ export function createBoardRoutes(deps: BoardRoutesDeps): BoardRoutes & { list()
     // A escrita em PRs do GitHub: só a página neste computador, só os repositórios da lista de escrita (mrs/write.ts).
     ['merge-requests/:id', { PATCH: page(({ id, body }) => mrWrite(() => editMr(ctx, id, body)), { body: true }) }],
     ['merge-requests/:id/review', { POST: page(({ id, body }) => mrWrite(() => reviewMr(ctx, id, body)), { body: true }) }],
+    ['merge-requests/:id/merge-check', { GET: read(({ id }) => mergeCheck(ctx, id)) }],
     ['merge-requests/:id/merge', { POST: page(({ id, body }) => mrWrite(() => mergeMr(ctx, id, body)), { body: true }) }],
     ['mr-writes', { GET: read(() => listMrWrites(ctx)) }],
     ['sync/status', { GET: read(() => sync.status()) }],

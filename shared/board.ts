@@ -518,6 +518,14 @@ export interface MrWriteResponse {
   url: string | null;
 }
 
+/**
+ * GET /api/board/merge-requests/:id/merge-check: se o merge pode ser pedido agora. `blocked` é o motivo quando não
+ * pode (o job que grava o número da versão ainda roda no repositório), ou null.
+ */
+export interface MrMergeCheckResponse {
+  blocked: string | null;
+}
+
 /** GET /api/board/mr-writes: as últimas escritas pedidas. */
 export interface MrWriteLogEntry {
   at: string;
