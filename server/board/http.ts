@@ -23,7 +23,8 @@ import { deleteAgentBadge, localCardsResponse, patchItemLocal, patchLocalCard, p
 import { BoardError, isObj, type BoardCtx } from './ctx';
 import { importFromMyWorkflow } from './import-mw';
 import { jiraSearchResponse, jiraUsersResponse } from './jira-routes';
-import { listMergeRequests, mergeRequestComments } from './mrs';
+import { commentOnMr, editMr, listMergeRequests, listMrWrites, mergeMr, mergeRequestComments, reviewMr } from './mrs';
+import { mrWriteAvailable } from './mrs/write-list';
 import { getCardNotes, notesQueueResponse, postAnalysisResult, postInboxEntry, putAnalysisStatus, requestAnalysis } from './notes';
 import type { PluginHost } from './plugins';
 import { scanRepos } from './repos';
@@ -123,6 +124,11 @@ export function createBoardRoutes(deps: BoardRoutesDeps): BoardRoutes & { list()
   const noCli = (what: string): BoardError =>
     new BoardError(409, `${what} não roda no Docker: as CLIs e as credenciais ficam no computador. Rode o Habblaud fora do Docker (npm start) para sincronizar.`);
 
+  const mrWrite = <T>(run: () => T): T => {
+    if (deps.inDocker) throw noCli('A escrita em PRs');
+    return run();
+  };
+
   const requestSync = (body: unknown) => {
     if (deps.inDocker) throw noCli('O sync');
     if (!isObj(body)) throw new BoardError(400, 'corpo inválido: mande {"sources": [...]} ou nada (todas as fontes)');
@@ -169,7 +175,18 @@ export function createBoardRoutes(deps: BoardRoutesDeps): BoardRoutes & { list()
     ],
     ['local-cards/:id', { PATCH: page(({ id, body }) => patchLocalCard(ctx, id, body), { body: true }) }],
     ['merge-requests', { GET: read(() => listMergeRequests(ctx, { running: sync.running().includes('mrs'), extras: plugins.mrExtras })) }],
-    ['merge-requests/:id/comments', { GET: read(({ id, query }) => mergeRequestComments(ctx, id, wantsRefresh(query.get('refresh')))) }],
+    [
+      'merge-requests/:id/comments',
+      {
+        GET: read(({ id, query }) => mergeRequestComments(ctx, id, wantsRefresh(query.get('refresh')))),
+        POST: page(({ id, body }) => mrWrite(() => commentOnMr(ctx, id, body)), { body: true, status: 201 }),
+      },
+    ],
+    // A escrita em PRs do GitHub: só a página neste computador, só os repositórios da lista de escrita (mrs/write.ts).
+    ['merge-requests/:id', { PATCH: page(({ id, body }) => mrWrite(() => editMr(ctx, id, body)), { body: true }) }],
+    ['merge-requests/:id/review', { POST: page(({ id, body }) => mrWrite(() => reviewMr(ctx, id, body)), { body: true }) }],
+    ['merge-requests/:id/merge', { POST: page(({ id, body }) => mrWrite(() => mergeMr(ctx, id, body)), { body: true }) }],
+    ['mr-writes', { GET: read(() => listMrWrites(ctx)) }],
     ['sync/status', { GET: read(() => sync.status()) }],
     ['sync', { POST: { rule: 'sync', body: true, run: ({ body }) => requestSync(body) } }],
     [
@@ -179,7 +196,7 @@ export function createBoardRoutes(deps: BoardRoutesDeps): BoardRoutes & { list()
         PUT: page(
           ({ body }) => {
             const intervals = scheduler.intervals();
-            updateBoardSettings(ctx, parseSettingsUpdate(body, intervals), intervals);
+            updateBoardSettings(ctx, parseSettingsUpdate(body, intervals, mrWriteAvailable(ctx)), intervals);
             return settings();
           },
           { body: true },

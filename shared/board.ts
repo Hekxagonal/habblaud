@@ -337,6 +337,10 @@ export interface MergeRequestView {
   closedAt: string | null;
   syncedAt: string;
   mergeCommit: string | null;
+  /** O commit da ponta do PR (só no GitHub): o merge pedido pela tela vale para ele. */
+  headSha?: string | null;
+  /** O repositório está na lista de escrita das configurações: dá para comentar, editar, revisar e mergear por aqui. */
+  writable?: boolean;
   /** Dados dos plugins para este MR (id do plugin -> dados; `mrExtras`). */
   plugins?: Record<string, unknown>;
 }
@@ -453,6 +457,8 @@ export interface BoardSettingsResponse {
   configError?: string;
   plugins: BoardPluginInfo[];
   storage: { dbBytes: number; freeBytes: number; tables: { name: string; rows: number }[] };
+  /** A escrita em MRs/PRs: os repositórios que podem entrar na lista (os de `github[]`) e os que estão nela. */
+  mrWrite: { available: string[]; repos: string[] };
 }
 
 /** PUT /api/board/settings: só o que veio muda. */
@@ -462,6 +468,67 @@ export interface BoardSettingsUpdate {
   statusMap?: { source: Exclude<BoardSource, 'local'>; sourceState: string; sourceStatus: SourceStatus | null }[];
   localStatusOptions?: LocalStatusOption[];
   repoRules?: RepoRule[];
+  /** A lista de repositórios com escrita ("dono/repo"), inteira. */
+  mrWriteRepos?: string[];
+}
+
+// --- Escrita em MRs / PRs (só GitHub, só repositórios da lista de escrita) -------------------------------------------
+
+export type MrWriteOp = 'comment' | 'edit' | 'review' | 'merge';
+/** Quem pediu a escrita, como o pedido se declara: a página do quadro ou a Iris (depois do cartão de permissão). */
+export type MrWriteVia = 'page' | 'iris';
+
+/** POST /api/board/merge-requests/:id/comments */
+export interface MrCommentRequest {
+  body: string;
+  /** O id de um comentário de revisão (de código): a resposta entra na conversa dele. */
+  replyTo?: number;
+  via?: MrWriteVia;
+}
+
+/** PATCH /api/board/merge-requests/:id: só o que veio muda. */
+export interface MrEditRequest {
+  title?: string;
+  description?: string;
+  targetBranch?: string;
+  /** "closed" fecha sem mergear; "open" reabre. */
+  state?: 'open' | 'closed';
+  addReviewers?: string[];
+  removeReviewers?: string[];
+  via?: MrWriteVia;
+}
+
+/** POST /api/board/merge-requests/:id/review */
+export interface MrReviewRequest {
+  event: 'approve' | 'request_changes' | 'comment';
+  body?: string;
+  via?: MrWriteVia;
+}
+
+/** POST /api/board/merge-requests/:id/merge: só a página, com a confirmação da tela. */
+export interface MrMergeRequest {
+  /** O commit da ponta que a tela mostrou (`headSha`): se o PR ganhou commit depois, o GitHub recusa. */
+  sha: string;
+  confirm: true;
+}
+
+/** A resposta de uma escrita: o MR relido da fonte e, quando há, o endereço do que foi criado. */
+export interface MrWriteResponse {
+  mr: MergeRequestView;
+  url: string | null;
+}
+
+/** GET /api/board/mr-writes: as últimas escritas pedidas. */
+export interface MrWriteLogEntry {
+  at: string;
+  mrId: string;
+  ref: string;
+  project: string;
+  op: MrWriteOp;
+  via: MrWriteVia;
+  ok: boolean;
+  error: string | null;
+  detail: string | null;
 }
 
 /** PATCH /api/board/items/:id: só dado local. */

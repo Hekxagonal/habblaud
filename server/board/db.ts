@@ -215,6 +215,25 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (plugin, key)
   );
   `,
+  // Escrita em PRs do GitHub (server/board/mrs/write.ts): o commit da ponta do PR, que trava o merge na versão que a
+  // tela mostrou, e o registro de cada escrita pedida.
+  `
+  ALTER TABLE merge_requests ADD COLUMN head_sha text;
+
+  CREATE TABLE mr_writes (
+    id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+    at text NOT NULL,
+    mr_id text NOT NULL,
+    ref text NOT NULL,
+    project text NOT NULL,
+    op text NOT NULL,
+    via text NOT NULL,
+    ok integer NOT NULL,
+    error text,
+    detail text
+  );
+  CREATE INDEX mr_writes_at_idx ON mr_writes (at);
+  `,
 ];
 
 function migrate(db: SqliteDatabase): void {

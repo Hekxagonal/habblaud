@@ -25,6 +25,7 @@ interface Pr {
   assignees: string[];
   requested: string[];
   head: string;
+  headSha: string | null;
   base: string;
   merge_commit_sha: string | null;
   /** clean | dirty | behind | blocked | unstable | draft | unknown: só vem na leitura de um PR. */
@@ -62,6 +63,7 @@ function parsePr(v: unknown, where: string): Pr {
     assignees: logins(o.assignees),
     requested: logins(o.requested_reviewers),
     head: reqStr(reqObj(o.head, `${where} (head)`), 'ref', `${where} (head)`),
+    headSha: asStrOrNull(asObj(o.head).sha),
     base: reqStr(reqObj(o.base, `${where} (base)`), 'ref', `${where} (base)`),
     merge_commit_sha: asStrOrNull(o.merge_commit_sha),
     mergeable_state: asStrOrNull(o.mergeable_state),
@@ -203,6 +205,7 @@ function toRow(ctx: BoardCtx, cfg: GithubConfig, repo: string, pr: Pr, reviews: 
     targetBranch: pr.base,
     mergeStatus: status === 'open' ? pr.mergeable_state : null,
     mergeCommit: pr.merged_at ? pr.merge_commit_sha : null,
+    headSha: pr.headSha,
     links: jiraLinks(
       ctx,
       ctx.config().jira.find((j) => j.name === cfg.jira),

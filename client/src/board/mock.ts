@@ -247,6 +247,7 @@ export function mockSettings(now: number, board: BoardResponse): BoardSettingsRe
     ],
     plugins: [MOCK_PLUGIN_INFO],
     storage: { dbBytes: 1_480_000, freeBytes: 182_000_000_000, tables: [{ name: 'items', rows: board.cards.length }, { name: 'merge_requests', rows: 3 }] },
+    mrWrite: { available: ['acme/loja-web', 'acme/loja-api'], repos: [] },
   };
 }
 

@@ -6,7 +6,10 @@ substitui.
 
 - Lê o Azure e o GitLab pelas CLIs `az` e `glab`, com as credenciais que já estão na máquina, **só para leitura**: todo
   comando passa por uma lista de comandos permitidos (`server/board/cli.ts`) e nada é escrito no Azure nem no GitLab.
-- Lê os pull requests do GitHub pela CLI `gh`, pela mesma lista e também **só para leitura** (veja "GitHub" abaixo).
+- Lê os pull requests do GitHub pela CLI `gh`, pela mesma lista (veja "GitHub" abaixo).
+- **A única escrita numa fonte** é a dos PRs do GitHub, e só nos repositórios que você puser na lista de escrita das
+  Configurações: comentar, editar, revisar e mergear (veja "Escrita em PRs do GitHub" abaixo). A lista começa vazia;
+  sem ela, o quadro só lê.
 - Lê o Jira por HTTPS, **só com GET** e numa lista de caminhos permitidos (`server/board/jira-http.ts`), com o token
   do `.env` (veja "Jira" abaixo). O quadro nunca escreve no Jira.
 - Guarda tudo num SQLite local, `~/.habblaud/board.db` (`node:sqlite`, embutido no Node: nenhuma dependência nova).
@@ -39,7 +42,7 @@ ligação curtos, marcados com `Fork (Board)`.
 | `server/board/jira-routes.ts` | As leituras do Jira que a Iris pede (busca por JQL e usuários) |
 | `server/board/sync*.ts`, `scheduler.ts` | Serviço único de sync (um por vez, tempo máximo por fonte) e o automático |
 | `server/board/board.ts`, `cards.ts`, `notes.ts` | Os cards do quadro, cards locais, selo do agente e anotações |
-| `server/board/mrs/` | Merge requests e pull requests (Azure DevOps, GitLab e GitHub) |
+| `server/board/mrs/` | Merge requests e pull requests (Azure DevOps, GitLab e GitHub) e a escrita em PRs do GitHub (`write.ts`, `write-list.ts`) |
 | `server/board/plugins.ts` | Carrega os plugins e liga cada um aos pontos do núcleo |
 | `server/board/http.ts` | As rotas `/api/board/*` |
 | `client/src/board/` | A tela do quadro, o card, o modal, os MRs, as configurações e os quadros do escritório |
@@ -143,6 +146,32 @@ issues e os commits de um repositório da lista.
   uma discussão foi resolvida o GitHub só informa pela API GraphQL, que o quadro não chama.
 - Uma leitura que o GitHub responde com 502, 503 ou 504 é tentada de novo duas vezes antes de o sync da conta falhar.
 
+### Escrita em PRs do GitHub
+
+O quadro só lê as fontes, com uma exceção: os PRs dos repositórios do GitHub que você marcar em **Configurações →
+Repositórios com escrita**. Vale para repositórios seus; os MRs do Azure DevOps e do GitLab nunca são alterados.
+
+- **A lista** fica no banco (`app_settings`, chave `mrWriteRepos`), só aceita repositórios de `github[]` e começa
+  vazia. Ela só é mudada pela página neste computador (`PUT /api/board/settings`, `mrWriteRepos`). Um repositório
+  tirado do `board.json` perde a escrita na hora.
+- **Quem confere é o servidor, a cada pedido**, lendo o banco: em `mrs/write.ts` (403 "repositório fora da lista de
+  escrita") e de novo no executor (`cli.ts`, `assertWriteAllowed`). Nada é chamado no GitHub quando a recusa é daqui.
+- **Operações** (lista fechada em `cli.ts`, `GH_WRITES`): comentar na conversa, responder a um comentário de revisão,
+  editar (título, descrição, destino, fechar e reabrir), pedir e tirar revisores, revisar e mergear. Não há como apagar
+  branch, editar ou apagar comentários, nem mexer em arquivos. O corpo vai para o `gh api` em JSON pela entrada padrão.
+- **Revisar:** o GitHub não deixa aprovar nem pedir mudanças no próprio PR; nesse caso o quadro recusa antes (409) e
+  sobra comentar ou mergear.
+- **Mergear:** sem volta. Exige `confirm: true` e o `sha` da ponta do PR que a tela mostrou (`headSha`); se o PR ganhou
+  commit depois, o GitHub recusa. Sempre merge commit. Rascunho e PR fechado são recusados antes. Um pedido que se
+  declara da Iris (`via: "iris"`) é recusado: a Iris não mergeia.
+- **Depois de escrever**, o PR é relido do GitHub e a cópia dos comentários é descartada. A resposta
+  (`MrWriteResponse`) traz o MR atualizado. Uma recusa do GitHub volta como 502 com o motivo.
+- **Registro:** cada pedido, aceito ou recusado pelo GitHub, fica em `mr_writes` (`GET /api/board/mr-writes`), com a
+  operação, o PR, o resultado e quem pediu como o pedido se declara (`via`: `page` ou `iris`).
+- **Quem pode chamar:** só este computador (a página e a Iris, que chega do mesmo jeito); nunca a porta do celular. O
+  cartão de permissão da Iris é garantido pela Iris, não pelo quadro: o que o quadro garante é a lista.
+- `GET /api/board/merge-requests` marca com `writable: true` os PRs em que dá para escrever.
+
 ### Jira
 
 O token e o cloudId do site ficam fora do `board.json`, no `.env` da pasta do Habblaud (ou no ambiente, que vale antes),
@@ -207,6 +236,11 @@ ficam no computador), e as rotas "Iris" não atendem: a conexão chega pela rede
 | página | `POST /api/board/local-cards`, `PATCH /api/board/local-cards/:id` | Criar e mudar um card local |
 | todos | `GET /api/board/merge-requests` | `MergeRequestsResponse` |
 | todos | `GET /api/board/merge-requests/:id/comments[?refresh=1]` | `MrCommentsResponse` |
+| página | `POST /api/board/merge-requests/:id/comments` | `MrCommentRequest`: comenta no PR ou responde a um comentário de revisão (201) |
+| página | `PATCH /api/board/merge-requests/:id` | `MrEditRequest`: título, descrição, destino, fechar, reabrir e revisores |
+| página | `POST /api/board/merge-requests/:id/review` | `MrReviewRequest`: aprovar, pedir mudanças ou comentar |
+| página | `POST /api/board/merge-requests/:id/merge` | `MrMergeRequest`: mergeia, com `confirm: true` e o `sha` da tela |
+| todos | `GET /api/board/mr-writes` | As últimas escritas pedidas (`MrWriteLogEntry`) |
 | todos | `GET /api/board/sync/status` | `SyncStatusResponse` |
 | página, celular | `POST /api/board/sync` | `{sources?}`: sincroniza agora e espera terminar (409 no Docker) |
 | todos | `GET /api/board/settings` | `BoardSettingsResponse` (com `configError` quando o `board.json` está inválido) |

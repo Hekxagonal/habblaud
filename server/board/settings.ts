@@ -18,6 +18,7 @@ import {
 } from '../../shared/board';
 import { BoardError, isObj, type BoardCtx } from './ctx';
 import { json } from './db';
+import { getMrWriteRepos, mrWriteAvailable, setMrWriteRepos } from './mrs/write-list';
 import { configuredSources } from './sources';
 import { createStatusMapper, defaultStatusEntries, normalizeState, type MappedSource, type StatusEntry, type StatusMapper } from './status';
 
@@ -285,6 +286,7 @@ export function getBoardSettings(ctx: BoardCtx, extra: BoardSettingsExtra): Boar
     sources: configuredSources(config).map((s) => ({ source: s.source, origin: s.origin, label: SOURCE_LABEL[s.source] })),
     plugins: extra.plugins,
     storage: extra.storage,
+    mrWrite: { available: mrWriteAvailable(ctx), repos: getMrWriteRepos(ctx) },
   };
 }
 
@@ -302,7 +304,7 @@ function isValidRule(match: string): boolean {
 }
 
 /** Confere o corpo do PUT (veio de fora). Lança BoardError 400 dizendo o campo errado. */
-export function parseSettingsUpdate(body: unknown, defs: IntervalDef[] = CORE_INTERVALS): BoardSettingsUpdate {
+export function parseSettingsUpdate(body: unknown, defs: IntervalDef[] = CORE_INTERVALS, mrWriteOptions?: string[]): BoardSettingsUpdate {
   const bad = (why: string): never => {
     throw new BoardError(400, why);
   };
@@ -365,6 +367,16 @@ export function parseSettingsUpdate(body: unknown, defs: IntervalDef[] = CORE_IN
       return { source: r.source as BoardSource | 'any', match, folder };
     });
   }
+
+  if (body.mrWriteRepos !== undefined) {
+    // Só entra o que está em `github[]` do board.json, escrito como está lá.
+    const options = mrWriteOptions ?? [];
+    out.mrWriteRepos = list(body.mrWriteRepos, 'mrWriteRepos').map((r, i) => {
+      const found = typeof r === 'string' ? options.find((o) => o.toLowerCase() === r.trim().toLowerCase()) : undefined;
+      if (!found) return bad(`mrWriteRepos[${i}]: só os repositórios de github[] do board.json podem ter escrita${options.length ? ` (${options.join(', ')})` : ''}`);
+      return found;
+    });
+  }
   return out;
 }
 
@@ -375,7 +387,7 @@ export function parseSettingsUpdate(body: unknown, defs: IntervalDef[] = CORE_IN
  */
 export function updateBoardSettings(ctx: BoardCtx, update: BoardSettingsUpdate, intervals: IntervalDef[] = []): { reapplied: number } {
   const defs = mergeIntervalDefs(intervals);
-  const u = parseSettingsUpdate(update, defs);
+  const u = parseSettingsUpdate(update, defs, mrWriteAvailable(ctx));
   return ctx.db.tx(() => {
     if (u.autoSync !== undefined) setAutoSync(ctx, u.autoSync);
     if (u.intervals) setSyncIntervals(ctx, u.intervals, defs);
@@ -389,6 +401,7 @@ export function updateBoardSettings(ctx: BoardCtx, update: BoardSettingsUpdate, 
     }
     if (u.localStatusOptions) saveLocalStatusOptions(ctx, u.localStatusOptions);
     if (u.repoRules) saveRepoRules(ctx, u.repoRules);
+    if (u.mrWriteRepos) setMrWriteRepos(ctx, u.mrWriteRepos);
     return { reapplied };
   });
 }

@@ -11,6 +11,7 @@ import { fetchAzureMrs, fetchAzurePr } from './azure';
 import { fetchGithubPr, fetchGithubPrs } from './github';
 import { fetchGitlabMr, fetchGitlabMrs } from './gitlab';
 import { errorMessage, insertMr, mapLimit, mrFromDb, upsertMr, type MergeRequestInsert, type MrDbRow } from './util';
+import { getMrWriteRepos } from './write-list';
 
 export const MR_SOURCE = 'mr';
 
@@ -267,6 +268,7 @@ export function listMergeRequests(ctx: BoardCtx, opts: ListMergeRequestsOptions 
     for (const card of cards) stored.set(card.id, card);
   }
 
+  const writeRepos = new Set(getMrWriteRepos(ctx).map((r) => r.toLowerCase()));
   const rank = (mr: MergeRequestView) => (mr.status === 'open' ? 0 : 1);
   const mergeRequests = rows
     .map(
@@ -276,6 +278,8 @@ export function listMergeRequests(ctx: BoardCtx, opts: ListMergeRequestsOptions 
           const card = stored.get(l.itemId);
           return { ...l, ref: card?.ref ?? l.ref, title: card?.title ?? l.title, stored: !!card };
         }),
+        // Só os PRs do GitHub de um repositório da lista de escrita (write.ts).
+        ...(mr.source === 'github' && writeRepos.has(mr.project.toLowerCase()) ? { writable: true } : {}),
       }),
     )
     .sort((a, b) => rank(a) - rank(b));

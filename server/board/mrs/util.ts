@@ -5,7 +5,7 @@ import { isObj } from '../ctx';
 import { bool, json, type BoardDb } from '../db';
 
 /** Um MR/PR como é gravado: os links ainda sem o `stored`, que só sai na leitura da lista (sync.ts). */
-export type MergeRequestRow = Omit<MergeRequestView, 'links' | 'plugins'> & { links: MrLink[] };
+export type MergeRequestRow = Omit<MergeRequestView, 'links' | 'plugins' | 'writable'> & { links: MrLink[] };
 export type MergeRequestInsert = MergeRequestRow;
 
 /** Uma linha de `merge_requests` como o SQLite devolve. */
@@ -34,6 +34,7 @@ export interface MrDbRow {
   closed_at: string | null;
   synced_at: string;
   merge_commit: string | null;
+  head_sha: string | null;
 }
 
 export function mrFromDb(row: MrDbRow): MergeRequestRow {
@@ -62,6 +63,7 @@ export function mrFromDb(row: MrDbRow): MergeRequestRow {
     closedAt: row.closed_at,
     syncedAt: row.synced_at,
     mergeCommit: row.merge_commit,
+    headSha: row.head_sha ?? null,
   };
 }
 
@@ -90,6 +92,7 @@ const MR_COLUMNS = [
   'closed_at',
   'synced_at',
   'merge_commit',
+  'head_sha',
 ];
 
 const INSERT_MR = `INSERT INTO merge_requests (${MR_COLUMNS.join(', ')}) VALUES (${MR_COLUMNS.map(() => '?').join(', ')})`;
@@ -123,6 +126,7 @@ const mrParams = (mr: MergeRequestInsert): (string | number | null)[] => [
   mr.closedAt,
   mr.syncedAt,
   mr.mergeCommit,
+  mr.headSha ?? null,
 ];
 
 export function insertMr(db: BoardDb, mr: MergeRequestInsert): void {

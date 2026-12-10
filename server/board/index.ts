@@ -13,6 +13,7 @@ import { errMsg, log as serverLog } from '../log';
 import { boardSummaryParts } from './board';
 import { createBoardCli, type Exec } from './cli';
 import { createBoardConfigStore, githubRepoPaths, type BoardConfig } from './config';
+import { getMrWriteRepos } from './mrs/write-list';
 import type { BoardCtx } from './ctx';
 import { createSecretReader } from './env';
 import { loadSqlite, openBoardDb, type BoardDb } from './db';
@@ -112,7 +113,13 @@ export function createBoardService(deps: BoardServiceDeps): BoardService | undef
     db,
     config,
     configError: () => configStore.error(),
-    cli: createBoardCli({ gitlabHosts: () => config().gitlab.map((h) => h.host), githubRepos: () => githubRepoPaths(config()), exec: deps.exec }),
+    cli: createBoardCli({
+      gitlabHosts: () => config().gitlab.map((h) => h.host),
+      githubRepos: () => githubRepoPaths(config()),
+      // A lista de escrita é lida do banco a cada pedido (mrs/write-list.ts).
+      githubWriteRepos: () => getMrWriteRepos(ctx),
+      exec: deps.exec,
+    }),
     dataDir: deps.dataDir,
     now,
     log: { info: (msg) => log.info(msg), warn: (msg) => log.warn(msg) },

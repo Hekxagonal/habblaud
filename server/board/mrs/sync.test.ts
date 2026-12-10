@@ -340,6 +340,7 @@ describe('listMergeRequests', () => {
       closedAt: null,
       syncedAt: '2026-11-30T08:00:00.000Z',
       mergeCommit: null,
+      headSha: null,
     } satisfies MergeRequestView);
     expect(Object.keys(mr!)).not.toContain('delivery');
     expect(Object.keys(mr!)).not.toContain('plugins');

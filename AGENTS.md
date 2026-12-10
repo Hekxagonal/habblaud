@@ -48,8 +48,11 @@ assistente de desktop do repositório `assistent-iris`. O que a integração faz
   pastas dele (`client/src/board/`, `server/board/`, `shared/board.ts`, `shared/board-plugin.ts`,
   `shared/locales/board/` e `docs/board.md`); nos arquivos originais, só pontos de ligação curtos marcados com
   `Fork (Board)`; nada dele vai para `agents`, para o feed ou para o Habblaud World.
-- O quadro **só lê** o Azure DevOps e o GitLab. Todo comando das CLIs passa pela lista de `server/board/cli.ts`; não
-  acrescente comando que escreva na fonte, nem no núcleo nem por plugin.
+- O quadro **só lê** o Azure DevOps, o GitLab e o Jira. Todo comando das CLIs passa pela lista de
+  `server/board/cli.ts`; não acrescente comando que escreva na fonte, nem no núcleo nem por plugin. A única exceção,
+  pedida pelo dono do fork, são os PRs do GitHub dos repositórios da lista de escrita das Configurações
+  (`server/board/mrs/write.ts`, "Escrita em PRs do GitHub" no `docs/board.md`): não alargue essa lista de operações
+  sem ele pedir.
 - O servidor continua sem dependências de runtime: o banco é o `node:sqlite` embutido.
 - O que é de uma pessoa ou de uma empresa (regras de entrega, apontamento de horas, campos próprios) não entra neste
   repositório: vira configuração em `~/.habblaud/board.json` ou plugin em `~/.habblaud/board/plugins/`. Exemplos,

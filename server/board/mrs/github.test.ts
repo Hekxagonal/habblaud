@@ -86,6 +86,7 @@ describe('fetchGithubPrs', () => {
       targetBranch: 'main',
       mergeStatus: 'clean',
       mergeCommit: null,
+      headSha: null,
       links: [],
       createdAt: '2026-11-25T09:00:00Z',
       updatedAt: '2026-11-28T15:30:00Z',

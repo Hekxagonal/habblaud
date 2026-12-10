@@ -1,7 +1,7 @@
 // Fork (Board): a allowlist só de leitura das CLIs (o que passa e o que é recusado) e o executor por cima dela.
 import { describe, expect, it } from 'vitest';
 import type { PluginCliRule } from '../../shared/board-plugin';
-import { assertReadOnly, CliError, createBoardCli, firstErrorLine, type Cli, type Exec, type ExecResult } from './cli';
+import { assertReadOnly, assertWriteAllowed, CliError, createBoardCli, firstErrorLine, type Cli, type Exec, type ExecResult } from './cli';
 
 const HOST = 'gitlab.example.com';
 const ORG = 'https://dev.azure.com/acme';
@@ -118,6 +118,45 @@ describe('allowlist do gh', () => {
   });
 });
 
+describe('a escrita do gh (assertWriteAllowed)', () => {
+  const repos = ['acme/loja-web'];
+  const ok = (method: string, endpoint: string) => expect(() => assertWriteAllowed(method, endpoint, repos)).not.toThrow();
+  const no = (method: string, endpoint: string, list = repos) => expect(() => assertWriteAllowed(method, endpoint, list)).toThrow(CliError);
+
+  it('deixa passar só as operações de PR conhecidas, com o método de cada uma', () => {
+    ok('POST', 'repos/acme/loja-web/issues/12/comments');
+    ok('POST', 'repos/acme/loja-web/pulls/12/comments/77/replies');
+    ok('PATCH', 'repos/acme/loja-web/pulls/12');
+    ok('POST', 'repos/acme/loja-web/pulls/12/requested_reviewers');
+    ok('DELETE', 'repos/acme/loja-web/pulls/12/requested_reviewers');
+    ok('POST', 'repos/acme/loja-web/pulls/12/reviews');
+    ok('PUT', 'repos/Acme/Loja-Web/pulls/12/merge');
+  });
+
+  it('recusa repositório fora da lista de escrita, mesmo configurado para leitura, e a lista vazia', () => {
+    no('POST', 'repos/acme/loja-api/issues/12/comments');
+    no('PUT', 'repos/outra/loja-web/pulls/12/merge');
+    no('POST', 'repos/acme/loja-web/issues/12/comments', []);
+  });
+
+  it('recusa o que não é operação de PR ou vem com outro método', () => {
+    no('DELETE', 'repos/acme/loja-web/pulls/12');
+    no('DELETE', 'repos/acme/loja-web/issues/comments/5');
+    no('PATCH', 'repos/acme/loja-web/issues/comments/5');
+    no('DELETE', 'repos/acme/loja-web/git/refs/heads/main');
+    no('PUT', 'repos/acme/loja-web/contents/README.md');
+    no('POST', 'repos/acme/loja-web/pulls');
+    no('PATCH', 'repos/acme/loja-web');
+    no('DELETE', 'repos/acme/loja-web');
+    no('POST', 'repos/acme/loja-web/pulls/12/merge');
+    no('PUT', 'repos/acme/loja-web/pulls/12/merge?x=1');
+    no('POST', 'repos/acme/loja-web/pulls/12/../../../loja-api/issues/1/comments');
+    no('POST', 'graphql');
+    no('POST', 'https://api.github.com/repos/acme/loja-web/issues/12/comments');
+    no('GET', 'repos/acme/loja-web/pulls/12');
+  });
+});
+
 describe('allowlist do git', () => {
   it('só `git remote get-url`', () => {
     allowed('git', ['-C', '/repos/loja-web', 'remote', 'get-url', 'origin']);
@@ -174,6 +213,29 @@ describe('createBoardCli', () => {
     };
     return { exec, calls };
   }
+
+  it('ghWrite: manda o corpo em JSON pela entrada padrão, só para repositórios da lista de escrita', async () => {
+    const inputs: (string | undefined)[] = [];
+    const calls: string[][] = [];
+    const exec: Exec = async (_file, args, opts) => {
+      calls.push(args);
+      inputs.push(opts.input);
+      return result({ stdout: Buffer.from('{"html_url":"https://github.com/acme/loja-web/pull/12#issuecomment-1"}') });
+    };
+    let writeRepos = ['acme/loja-web'];
+    const cli = createBoardCli({ gitlabHosts: () => [], githubRepos: () => ['acme/loja-web', 'acme/loja-api'], githubWriteRepos: () => writeRepos, exec, platform: 'linux' });
+    expect(await cli.ghWrite('POST', 'repos/acme/loja-web/issues/12/comments', { body: 'Olá, "mundo"' })).toEqual({ html_url: 'https://github.com/acme/loja-web/pull/12#issuecomment-1' });
+    expect(calls).toEqual([['api', '--method', 'POST', 'repos/acme/loja-web/issues/12/comments', '--input', '-']]);
+    expect(inputs).toEqual(['{"body":"Olá, \\"mundo\\""}']);
+
+    await expect(cli.ghWrite('POST', 'repos/acme/loja-api/issues/12/comments', { body: 'x' })).rejects.toThrow(/fora da lista de escrita/);
+    writeRepos = [];
+    await expect(cli.ghWrite('POST', 'repos/acme/loja-web/issues/12/comments', { body: 'x' })).rejects.toThrow(/fora da lista de escrita/);
+    // Sem `githubWriteRepos`, nenhuma escrita passa.
+    const plain = createBoardCli({ gitlabHosts: () => [], exec, platform: 'linux' });
+    await expect(plain.ghWrite('PUT', 'repos/acme/loja-web/pulls/12/merge', {})).rejects.toBeInstanceOf(CliError);
+    expect(calls).toHaveLength(1);
+  });
 
   it('o comando bloqueado nem chega a rodar', async () => {
     const f = fakeExec(() => ({}));

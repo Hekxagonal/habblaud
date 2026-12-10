@@ -2,10 +2,11 @@
 // controla e uma CLI de mentira. A CLI de mentira ainda passa todo comando pelo `assertReadOnly`, para o teste pegar
 // um comando que a de verdade recusaria.
 import type { PluginCliRule } from '../../shared/board-plugin';
-import { assertReadOnly, CliError, type BoardCli, type Cli } from './cli';
+import { assertReadOnly, assertWriteAllowed, CliError, type BoardCli, type Cli } from './cli';
 import { githubRepoPaths, parseBoardConfig, type BoardConfig } from './config';
 import type { BoardCtx } from './ctx';
 import { openBoardDb } from './db';
+import { getMrWriteRepos } from './mrs/write-list';
 
 /** Responde no lugar da CLI: devolve o stdout (ou lança, como a CLI que sai com erro). */
 export type TestCliHandler = (cli: Cli, args: string[]) => string | Promise<string>;
@@ -23,7 +24,7 @@ export interface TestCtxOptions {
 
 export interface TestCtx extends BoardCtx {
   /** Os comandos que chegaram à CLI de mentira (os bloqueados não entram), na ordem. */
-  calls: { cli: Cli; args: string[] }[];
+  calls: { cli: Cli; args: string[]; body?: unknown }[];
   /** O que foi para o log: "info: ..." e "warn: ...". */
   logs: string[];
   /** Para o relógio nesta hora (número = milissegundos). */
@@ -64,10 +65,19 @@ export function createTestCtx(opts: TestCtxOptions = {}): TestCtx {
         return opts.cli('az', [script, ...args]);
       },
       withRules: (more) => makeCli([...rules, ...more]),
+      // A escrita de mentira passa pela mesma conferência da de verdade e chega ao teste como `gh api --method ...`.
+      ghWrite: async (method, endpoint, body) => {
+        assertWriteAllowed(method, endpoint, getMrWriteRepos(ctx));
+        const args = ['api', '--method', method, endpoint, '--input', '-'];
+        calls.push({ cli: 'gh', args, body });
+        if (!opts.cli) throw new CliError(`gh sem resposta no teste: ${args.join(' ')}`, 'gh', args);
+        const stdout = await opts.cli('gh', args);
+        return stdout.trim() ? (JSON.parse(stdout) as unknown) : null;
+      },
     };
   };
 
-  return {
+  const ctx: TestCtx = {
     db: openBoardDb(':memory:'),
     config: () => config,
     cli: makeCli([]),
@@ -88,4 +98,5 @@ export function createTestCtx(opts: TestCtxOptions = {}): TestCtx {
       config = parseBoardConfig(raw);
     },
   };
+  return ctx;
 }

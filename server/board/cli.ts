@@ -1,6 +1,10 @@
-// Fork (Board): quem chama as CLIs `az`, `glab`, `gh` e `git`. As credenciais delas nesta máquina podem escrever; o quadro
-// nunca deve. Por isso todo comando passa por `assertReadOnly` antes de rodar, e o que não está na lista é recusado.
-// Os plugins declaram os comandos a mais de que precisam (shared/board-plugin.ts `PluginCliRule`), que também só leem.
+// Fork (Board): quem chama as CLIs `az`, `glab`, `gh` e `git`. As credenciais delas nesta máquina podem escrever; o
+// quadro não deve. Por isso todo comando passa por `assertReadOnly` antes de rodar, e o que não está na lista é
+// recusado. Os plugins declaram os comandos a mais de que precisam (shared/board-plugin.ts `PluginCliRule`), que também
+// só leem.
+//
+// A única escrita é a dos PRs do GitHub, por um canal à parte (`ghWrite`): só as operações de GH_WRITES, e só nos
+// repositórios que o usuário pôs na lista de escrita das configurações (`assertWriteAllowed`).
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -56,6 +60,40 @@ export interface ReadOnlyScope {
   githubRepos?: string[];
   /** Regras a mais (de um plugin). */
   rules?: PluginCliRule[];
+}
+
+export type GhWriteMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+/** Tudo o que o quadro pode escrever num PR do GitHub: o método e o resto do caminho depois de `repos/<dono>/<repo>/`. */
+const GH_WRITES: { method: GhWriteMethod; path: RegExp }[] = [
+  // Comentar na conversa do PR.
+  { method: 'POST', path: /^issues\/\d+\/comments$/ },
+  // Responder a um comentário de revisão.
+  { method: 'POST', path: /^pulls\/\d+\/comments\/\d+\/replies$/ },
+  // Editar: título, descrição, destino, fechar e reabrir.
+  { method: 'PATCH', path: /^pulls\/\d+$/ },
+  // Pedir e tirar revisores.
+  { method: 'POST', path: /^pulls\/\d+\/requested_reviewers$/ },
+  { method: 'DELETE', path: /^pulls\/\d+\/requested_reviewers$/ },
+  // Revisar: aprovar, pedir mudanças ou comentar.
+  { method: 'POST', path: /^pulls\/\d+\/reviews$/ },
+  // Mergear.
+  { method: 'PUT', path: /^pulls\/\d+\/merge$/ },
+];
+
+/**
+ * Lança CliError se a escrita não é uma das operações conhecidas ou se o repositório não está na lista de escrita
+ * (`writeRepos`, "dono/repo").
+ */
+export function assertWriteAllowed(method: string, endpoint: string, writeRepos: string[]): void {
+  const args = ['api', '--method', method, endpoint];
+  const deny = (why: string): never => {
+    throw new CliError(`Escrita bloqueada: gh api ${method} ${endpoint} — ${why}`, 'gh', args);
+  };
+  const m = /^repos\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/(.+)$/.exec(endpoint);
+  if (!m || endpoint.split('/').includes('..')) return deny('só os PRs de um repositório');
+  if (!writeRepos.some((r) => r.toLowerCase() === `${m[1]}/${m[2]}`.toLowerCase())) return deny('repositório fora da lista de escrita');
+  if (!GH_WRITES.some((w) => w.method === method && w.path.test(m[3]!))) deny('operação fora da lista');
 }
 
 /** Lança CliError se o comando não é de leitura conhecida. */
@@ -152,7 +190,7 @@ export interface ExecResult {
 }
 
 /** Roda um processo e junta a saída em bytes (decodificada uma vez só, no fim: acento partido entre pedaços não quebra). */
-export type Exec = (file: string, args: string[], opts: { cwd?: string; timeoutMs: number; env?: Record<string, string>; signal?: AbortSignal }) => Promise<ExecResult>;
+export type Exec = (file: string, args: string[], opts: { cwd?: string; timeoutMs: number; env?: Record<string, string>; signal?: AbortSignal; input?: string }) => Promise<ExecResult>;
 
 export const spawnExec: Exec = (file, args, opts) =>
   new Promise((done) => {
@@ -166,7 +204,7 @@ export const spawnExec: Exec = (file, args, opts) =>
       child = spawn(file, args, {
         cwd: opts.cwd,
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
         env: { ...process.env, ...opts.env },
       });
     } catch (e) {
@@ -190,6 +228,11 @@ export const spawnExec: Exec = (file, args, opts) =>
     };
     if (opts.signal?.aborted) onAbort();
     else opts.signal?.addEventListener('abort', onAbort, { once: true });
+    if (opts.input !== undefined) {
+      // O processo pode sair antes de ler tudo: o erro do pipe não derruba o servidor.
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(opts.input);
+    }
     child.stdout?.on('data', (b: Buffer) => out.push(b));
     child.stderr?.on('data', (b: Buffer) => err.push(b));
     child.on('error', (e: NodeJS.ErrnoException) => {
@@ -236,11 +279,18 @@ export interface BoardCli {
   azPython(script: string, args: string[], opts?: RunOptions): Promise<string>;
   /** O mesmo executor com regras a mais (de um plugin). */
   withRules(rules: PluginCliRule[]): BoardCli;
+  /**
+   * A única escrita: `gh api --method <método> <caminho>` com o corpo em JSON pela entrada padrão. Só as operações de
+   * PR conhecidas, só nos repositórios da lista de escrita. Devolve a resposta lida como JSON (null se veio vazia).
+   */
+  ghWrite(method: GhWriteMethod, endpoint: string, body: unknown, opts?: RunOptions): Promise<unknown>;
 }
 
 export interface BoardCliDeps {
   gitlabHosts: () => string[];
   githubRepos?: () => string[];
+  /** Os repositórios do GitHub com escrita agora ("dono/repo"). Sem isto, nenhum. */
+  githubWriteRepos?: () => string[];
   exec?: Exec;
   platform?: NodeJS.Platform;
   rules?: PluginCliRule[];
@@ -269,9 +319,9 @@ export function createBoardCli(deps: BoardCliDeps): BoardCli {
     return azCommand;
   };
 
-  const launch = async (cli: Cli, cmd: Command, prefixArgs: string[], args: string[], opts: RunOptions): Promise<string> => {
+  const launch = async (cli: Cli, cmd: Command, prefixArgs: string[], args: string[], opts: RunOptions & { input?: string }): Promise<string> => {
     const timeoutMs = opts.timeoutMs ?? 30_000;
-    const r = await exec(cmd.file, [...prefixArgs, ...args], { cwd: opts.cwd, timeoutMs, env: { ...cmd.env, ...CLI_ENV }, signal: opts.signal });
+    const r = await exec(cmd.file, [...prefixArgs, ...args], { cwd: opts.cwd, timeoutMs, env: { ...cmd.env, ...CLI_ENV }, signal: opts.signal, ...(opts.input === undefined ? {} : { input: opts.input }) });
     const stderr = r.stderr.toString('utf8').trim();
     if (r.aborted) throw new CliError(`${cli} cancelado`, cli, args, stderr);
     if (r.timedOut) throw new CliError(`${cli} excedeu ${timeoutMs}ms`, cli, args, stderr);
@@ -308,5 +358,16 @@ export function createBoardCli(deps: BoardCliDeps): BoardCli {
       return launch('az', az, ['-X', 'utf8', '-IB', script], args, { timeoutMs: 90_000, ...opts });
     },
     withRules: (more) => createBoardCli({ ...deps, exec, platform, rules: [...rules, ...more] }),
+    ghWrite: async (method, endpoint, body, opts = {}) => {
+      assertWriteAllowed(method, endpoint, deps.githubWriteRepos?.() ?? []);
+      const args = ['api', '--method', method, endpoint, '--input', '-'];
+      const stdout = await launch('gh', { file: 'gh', prefixArgs: [] }, [], args, { ...opts, input: JSON.stringify(body ?? {}) });
+      if (!stdout.trim()) return null;
+      try {
+        return JSON.parse(stdout) as unknown;
+      } catch {
+        throw new CliError(`gh não retornou JSON válido: ${stdout.slice(0, 200)}`, 'gh', args);
+      }
+    },
   };
 }
