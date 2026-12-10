@@ -67,7 +67,7 @@ import { TAB_SETTINGS } from './url';
 /** Espera antes de reler depois que o `rev` sobe (um sync mexe no banco várias vezes seguidas). */
 const RELOAD_DEBOUNCE_MS = 600;
 
-type Section = 'sync' | 'status' | 'options' | 'repos' | 'hidden' | 'storage';
+type Section = 'sync' | 'status' | 'options' | 'repos' | 'mrWrite' | 'hidden' | 'storage';
 
 const msg = (err: unknown): string => (err instanceof Error && err.message ? err.message : String(err));
 
@@ -188,7 +188,7 @@ export class SettingsTab implements BoardTab {
 
   private busy = new Set<string>();
   /** Sobe quando a seção muda de forma (linha a mais, a menos, trocada de lugar): entra na assinatura dela. */
-  private revs: Record<Section, number> = { sync: 0, status: 0, options: 0, repos: 0, hidden: 0, storage: 0 };
+  private revs: Record<Section, number> = { sync: 0, status: 0, options: 0, repos: 0, mrWrite: 0, hidden: 0, storage: 0 };
   private bar: SaveBar | null = null;
   private lastRev: number | null = null;
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -199,13 +199,14 @@ export class SettingsTab implements BoardTab {
   private readonly pStatus = new Part('bd-cfg__sec');
   private readonly pOptions = new Part('bd-cfg__sec');
   private readonly pRepos = new Part('bd-cfg__sec');
+  private readonly pMrWrite = new Part('bd-cfg__sec');
   private readonly pHidden = new Part('bd-cfg__sec');
   private readonly pPlugins = new Part('bd-cfg__sec');
   private readonly pStorage = new Part('bd-cfg__sec');
   private readonly intro = new Part('bd-cfg__intro', 'div');
 
   /** O bloco de cada seção que tem ações. */
-  private readonly parts: Record<Section, Part> = { sync: this.pSync, status: this.pStatus, options: this.pOptions, repos: this.pRepos, hidden: this.pHidden, storage: this.pStorage };
+  private readonly parts: Record<Section, Part> = { sync: this.pSync, status: this.pStatus, options: this.pOptions, repos: this.pRepos, mrWrite: this.pMrWrite, hidden: this.pHidden, storage: this.pStorage };
 
   constructor(protected readonly deps: BoardDeps) {}
 
@@ -214,7 +215,7 @@ export class SettingsTab implements BoardTab {
   }
 
   mount(root: HTMLElement): void {
-    const parts = [this.intro, this.pConfig, this.pSync, this.pStatus, this.pOptions, this.pRepos, this.pHidden, this.pPlugins, this.pStorage];
+    const parts = [this.intro, this.pConfig, this.pSync, this.pStatus, this.pOptions, this.pRepos, this.pMrWrite, this.pHidden, this.pPlugins, this.pStorage];
     for (const p of parts) p.reset();
     this.el = h('div', { class: 'bd-cfg' }, h('div', { class: 'bd-cfg__col' }, ...parts.map((p) => p.el)), (this.bar = this.saveBar()).el);
     root.append(this.el);
@@ -441,6 +442,7 @@ export class SettingsTab implements BoardTab {
     this.pStatus.draw([d.statusRows, d.sources, canWrite, busy('status'), this.revs.status], () => this.buildStatus(d, canWrite));
     this.pOptions.draw([d.localStatusOptions, canWrite, busy('options'), this.revs.options], () => this.buildOptions(d, canWrite));
     this.pRepos.draw([d.repoRules, d.repos, d.reposRoot, canWrite, busy('repos'), this.revs.repos], () => this.buildRepos(d, canWrite));
+    this.pMrWrite.draw([d.mrWrite, canWrite, busy('mrWrite'), this.revs.mrWrite], () => this.buildMrWrite(d, canWrite));
     this.pHidden.draw([this.hidden, canWrite, busy('hidden'), this.revs.hidden], () => this.buildHidden(canWrite));
     const pluginErrors = [...this.deps.plugins.errors.entries()];
     this.pPlugins.draw([d.plugins, pluginErrors], () => this.buildPlugins(d.plugins, new Map(pluginErrors)));
@@ -826,6 +828,54 @@ export class SettingsTab implements BoardTab {
   }
 
   // ---------------------------------------------------------------- cards ocultos
+
+  // ---------------------------------------------------------------- repositórios com escrita
+
+  /**
+   * A lista de repositórios do GitHub em que o quadro pode escrever nos PRs. Cada caixa salva na hora (não passa pela
+   * barra de baixo): ligar a escrita pede confirmação.
+   */
+  private buildMrWrite(d: BoardSettingsResponse, canWrite: boolean): Built[] {
+    const { available, repos } = d.mrWrite;
+    const out: Built[] = [heading(tr('Repositórios com escrita'))];
+    out.push(para(tr('O quadro só lê as fontes. A exceção são os pull requests dos repositórios do GitHub marcados aqui: neles dá para comentar, editar e mergear pelo quadro, e a Iris pode pedir para comentar e editar (ela sempre pede permissão antes). Fora desta lista, tudo é recusado.')));
+    if (!available.length) {
+      out.push(para(tr('Nenhum repositório do GitHub configurado: eles entram em github[] no arquivo ~/.habblaud/board.json.')));
+      return out;
+    }
+    const busy = this.busy.has('mrWrite');
+    const list = h('div', { class: 'bd-cfg-checks', role: 'group', attrs: { 'aria-label': tr('Repositórios com escrita') } });
+    for (const repo of available) {
+      const on = repos.includes(repo);
+      const box = checkbox(repo, (checked) => void this.toggleMrWrite(repo, checked));
+      box.set(on);
+      box.input.disabled = !canWrite || busy;
+      box.input.dataset.focus = `mrwrite-${repo}`;
+      list.append(box.el);
+    }
+    out.push(list);
+    return out;
+  }
+
+  private async toggleMrWrite(repo: string, on: boolean): Promise<void> {
+    const d = this.data;
+    if (!d || !this.el) return;
+    if (on) {
+      const ok = await confirmDialog(this.el, {
+        title: tr('Ligar a escrita em {0}?', [repo]),
+        text: tr('O quadro vai poder comentar, editar e mergear os pull requests de {0} com a sua conta do GitHub. Use só em repositórios seus.', [repo]),
+        ok: tr('Ligar a escrita'),
+      });
+      if (!ok) return this.bump('mrWrite');
+    }
+    const next = d.mrWrite.available.filter((r) => (r === repo ? on : d.mrWrite.repos.includes(r)));
+    await this.run('mrWrite', 'mrWrite', async () => {
+      this.data = await this.deps.api.saveSettings({ mrWriteRepos: next });
+      // A lista de MRs marca os PRs com escrita: relê o resumo do quadro, e ela vem junto.
+      void this.deps.store.refresh();
+      return on ? tr('Escrita ligada em {0}.', [repo]) : tr('Escrita desligada em {0}.', [repo]);
+    });
+  }
 
   private buildHidden(canWrite: boolean): Built[] {
     const { cards, error } = this.hidden;

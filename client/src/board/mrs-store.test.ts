@@ -255,4 +255,24 @@ describe('MrsStore', () => {
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });
+  it('applyWrite: o MR relido entra na lista na hora e os comentários abertos são lidos de novo', async () => {
+    const { board, calls } = fakeBoard();
+    const changed = vi.fn();
+    const store = new MrsStore(board, changed);
+    store.track();
+    await settle();
+    store.watchComments('github:acme:9001');
+    await settle();
+    expect(calls.comments).toEqual([{ id: 'github:acme:9001', refresh: false }]);
+    changed.mockClear();
+
+    const mr = { ...store.mr('github:acme:9001')!, title: 'Frete certo', updatedAt: '2026-12-02T15:00:00.000Z', writable: true };
+    store.applyWrite({ mr, url: null });
+    expect(store.mr('github:acme:9001')).toMatchObject({ title: 'Frete certo', writable: true });
+    expect(changed).toHaveBeenCalled();
+    await settle();
+    expect(calls.comments).toHaveLength(2);
+    // Sem lista nova do servidor: nenhuma releitura a mais.
+    expect(calls.list).toBe(1);
+  });
 });

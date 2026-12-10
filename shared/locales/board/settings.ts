@@ -151,6 +151,14 @@ export const BOARD_SETTINGS_EN: Readonly<Record<string, string>> = {
   "{0} itens apagados.": "{0} items deleted.",
   "1 não era mais candidato e ficou.": "1 was no longer a candidate and stayed.",
   "{0} não eram mais candidatos e ficaram.": "{0} were no longer candidates and stayed.",
+  "Repositórios com escrita": "Repositories with write access",
+  "O quadro só lê as fontes. A exceção são os pull requests dos repositórios do GitHub marcados aqui: neles dá para comentar, editar e mergear pelo quadro, e a Iris pode pedir para comentar e editar (ela sempre pede permissão antes). Fora desta lista, tudo é recusado.": "The board only reads the sources. The exception is the pull requests of the GitHub repositories ticked here: on them you can comment, edit and merge from the board, and Iris can ask to comment and edit (she always asks permission first). Outside this list, everything is refused.",
+  "Nenhum repositório do GitHub configurado: eles entram em github[] no arquivo ~/.habblaud/board.json.": "No GitHub repository configured: they go in github[] in the ~/.habblaud/board.json file.",
+  "Ligar a escrita em {0}?": "Turn on write access for {0}?",
+  "O quadro vai poder comentar, editar e mergear os pull requests de {0} com a sua conta do GitHub. Use só em repositórios seus.": "The board will be able to comment on, edit and merge the pull requests of {0} with your GitHub account. Use it only on your own repositories.",
+  "Ligar a escrita": "Turn on write access",
+  "Escrita ligada em {0}.": "Write access turned on for {0}.",
+  "Escrita desligada em {0}.": "Write access turned off for {0}.",
 };
 
 export const BOARD_SETTINGS_ES: Readonly<Record<string, string>> = {
@@ -305,6 +313,14 @@ export const BOARD_SETTINGS_ES: Readonly<Record<string, string>> = {
   "{0} itens apagados.": "{0} elementos borrados.",
   "1 não era mais candidato e ficou.": "1 ya no era candidato y se quedó.",
   "{0} não eram mais candidatos e ficaram.": "{0} ya no eran candidatos y se quedaron.",
+  "Repositórios com escrita": "Repositorios con escritura",
+  "O quadro só lê as fontes. A exceção são os pull requests dos repositórios do GitHub marcados aqui: neles dá para comentar, editar e mergear pelo quadro, e a Iris pode pedir para comentar e editar (ela sempre pede permissão antes). Fora desta lista, tudo é recusado.": "El tablero solo lee las fuentes. La excepción son los pull requests de los repositorios de GitHub marcados aquí: en ellos se puede comentar, editar y fusionar desde el tablero, e Iris puede pedir comentar y editar (siempre pide permiso antes). Fuera de esta lista, todo se rechaza.",
+  "Nenhum repositório do GitHub configurado: eles entram em github[] no arquivo ~/.habblaud/board.json.": "Ningún repositorio de GitHub configurado: se añaden en github[] en el archivo ~/.habblaud/board.json.",
+  "Ligar a escrita em {0}?": "¿Activar la escritura en {0}?",
+  "O quadro vai poder comentar, editar e mergear os pull requests de {0} com a sua conta do GitHub. Use só em repositórios seus.": "El tablero podrá comentar, editar y fusionar los pull requests de {0} con tu cuenta de GitHub. Úsalo solo en repositorios tuyos.",
+  "Ligar a escrita": "Activar la escritura",
+  "Escrita ligada em {0}.": "Escritura activada en {0}.",
+  "Escrita desligada em {0}.": "Escritura desactivada en {0}.",
 };
 
 export const BOARD_SETTINGS_FR: Readonly<Record<string, string>> = {
@@ -459,4 +475,12 @@ export const BOARD_SETTINGS_FR: Readonly<Record<string, string>> = {
   "{0} itens apagados.": "{0} éléments supprimés.",
   "1 não era mais candidato e ficou.": "1 n'était plus candidat et est resté.",
   "{0} não eram mais candidatos e ficaram.": "{0} n'étaient plus candidats et sont restés.",
+  "Repositórios com escrita": "Dépôts avec écriture",
+  "O quadro só lê as fontes. A exceção são os pull requests dos repositórios do GitHub marcados aqui: neles dá para comentar, editar e mergear pelo quadro, e a Iris pode pedir para comentar e editar (ela sempre pede permissão antes). Fora desta lista, tudo é recusado.": "Le tableau ne fait que lire les sources. L'exception : les pull requests des dépôts GitHub cochés ici. On peut y commenter, modifier et fusionner depuis le tableau, et Iris peut demander à commenter et à modifier (elle demande toujours la permission avant). Hors de cette liste, tout est refusé.",
+  "Nenhum repositório do GitHub configurado: eles entram em github[] no arquivo ~/.habblaud/board.json.": "Aucun dépôt GitHub configuré : ils s'ajoutent dans github[] du fichier ~/.habblaud/board.json.",
+  "Ligar a escrita em {0}?": "Activer l'écriture sur {0} ?",
+  "O quadro vai poder comentar, editar e mergear os pull requests de {0} com a sua conta do GitHub. Use só em repositórios seus.": "Le tableau pourra commenter, modifier et fusionner les pull requests de {0} avec votre compte GitHub. À utiliser uniquement sur vos propres dépôts.",
+  "Ligar a escrita": "Activer l'écriture",
+  "Escrita ligada em {0}.": "Écriture activée sur {0}.",
+  "Escrita desligada em {0}.": "Écriture désactivée sur {0}.",
 };

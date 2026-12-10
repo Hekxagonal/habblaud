@@ -62,6 +62,7 @@ const AZURE_DESCRIPTION = [
 export function mockMrSyncs(now: number): MrSyncState[] {
   return [
     { origin: `azure:${AZURE_ORG}`, last: { startedAt: iso(now, 0.5), ok: true, error: null }, lastOkAt: iso(now, 0.5) },
+    { origin: 'github:acme', last: { startedAt: iso(now, 0.5), ok: true, error: null }, lastOkAt: iso(now, 0.5) },
     { origin: `gitlab:${GITLAB_HOST}`, last: { startedAt: iso(now, 0.5), ok: false, error: `glab: a sessão em ${GITLAB_HOST} venceu (401). Rode "glab auth login".` }, lastOkAt: iso(now, 26) },
   ];
 }

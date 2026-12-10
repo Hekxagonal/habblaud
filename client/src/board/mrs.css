@@ -456,3 +456,33 @@
     padding: 8px 4px;
   }
 }
+
+/* ------------------------------------------------------------------ escrita (PRs do GitHub com escrita ligada) */
+
+.bd-mr-write {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.bd-mr-write__text {
+  min-height: 64px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.bd-mr-write__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.bd-mr-edit .bd-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

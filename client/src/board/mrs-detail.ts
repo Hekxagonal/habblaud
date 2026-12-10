@@ -3,10 +3,13 @@
 // (GET /api/board/merge-requests/:id/comments; "Atualizar" relê com ?refresh=1). No rodapé, as ações dos plugins e o
 // link para a fonte.
 //
+// Num PR do GitHub de um repositório da lista de escrita (`mr.writable`), na página do próprio computador, a janela
+// também escreve: um campo para comentar, e no rodapé editar, fechar ou reabrir e mergear (com confirmação).
+//
 // A descrição e os comentários vêm da fonte e não são confiáveis: passam pelo texto rico do quadro (board/richtext.ts
 // e board/sanitize.ts, os mesmos do modal do card). Nada entra por innerHTML.
 import { tr } from '../../../shared/i18n';
-import type { MrLinkView, SourceComment } from '../../../shared/board';
+import type { MergeRequestView, MrEditRequest, MrLinkView, MrWriteResponse, SourceComment } from '../../../shared/board';
 import { h, setText } from '../ui/dom';
 import { sourceLabel } from './labels';
 import { mrRoleLabel, type MrEntry } from './mrs-model';
@@ -15,7 +18,13 @@ import { isOpenThread, safeHttpUrl } from './mrs-text';
 import { MR_SOURCE_COLOR, actionControl, externalLink, mergeTag, pluginFieldValue, reviewerTag, sourceTextBlock, statusTags } from './mrs-ui';
 import { BOARD_ICONS, sourceIcon } from './sprites';
 import type { BoardDeps } from './types';
-import { button, dialog, linkButton, pluginTag, tag, whenText, type DialogHandle } from './ui';
+import { button, confirmDialog, dialog, field, linkButton, pluginTag, tag, textInput, whenText, type DialogHandle } from './ui';
+
+/** O GitHub aceita 65536 caracteres; o servidor do quadro, até 60000. */
+const MAX_TEXT = 60_000;
+
+const textArea = (opts: { rows: number; label?: string; placeholder?: string }): HTMLTextAreaElement =>
+  h('textarea', { class: 'bd-input bd-mr-write__text', attrs: { rows: opts.rows, maxlength: MAX_TEXT, 'aria-label': opts.label, placeholder: opts.placeholder, spellcheck: 'true' } }) as HTMLTextAreaElement;
 
 /** Um texto de tempo ("há 2 h (02/12 14:30)") que é refeito a cada redesenho. */
 interface TimeRef {
@@ -38,6 +47,9 @@ export class MrDetail {
   private id: string | null = null;
   private sigs = { head: '', info: '', links: '', description: '', comments: '', footer: '', notice: '' };
   private times: { info: TimeRef[]; comments: TimeRef[] } = { info: [], comments: [] };
+  /** O comentário que está sendo escrito (sobrevive aos redesenhos) e a escrita em andamento. */
+  private draft = '';
+  private busy: 'comment' | 'edit' | 'state' | 'merge' | null = null;
 
   /** `entryOf`: o MR com o status já decidido (núcleo ou plugin); undefined se não está na lista. */
   constructor(
@@ -75,6 +87,7 @@ export class MrDetail {
   }
 
   open(id: string): void {
+    if (this.id !== id) this.draft = '';
     this.id = id;
     this.sigs = { head: '', info: '', links: '', description: '', comments: '', footer: '', notice: '' };
     this.handle.body.scrollTop = 0;
@@ -134,8 +147,9 @@ export class MrDetail {
     this.setSection('links', JSON.stringify(mr.links), () => this.buildLinks(mr.links));
     this.setSection('description', mr.description ?? '', () => this.buildDescription(mr.description));
     const c = mrs.comments?.id === id ? mrs.comments : null;
-    this.setSection('comments', JSON.stringify([id, c]), () => this.buildComments(id, c));
-    this.setSection('footer', JSON.stringify([base, actions.map((a) => [a.label, a.href ?? null, !!a.primary, !!a.run])]), () => this.buildFooter(entry, actions));
+    const canWrite = !!mr.writable && this.deps.canWrite();
+    this.setSection('comments', JSON.stringify([id, c, canWrite, this.busy]), () => this.buildComments(id, c, canWrite));
+    this.setSection('footer', JSON.stringify([base, canWrite, this.busy, actions.map((a) => [a.label, a.href ?? null, !!a.primary, !!a.run])]), () => this.buildFooter(entry, actions, canWrite));
 
     for (const t of [...this.times.info, ...this.times.comments]) {
       const when = whenText(t.iso, now);
@@ -238,7 +252,7 @@ export class MrDetail {
     );
   }
 
-  private buildComments(id: string, c: MrCommentsState | null): void {
+  private buildComments(id: string, c: MrCommentsState | null, canWrite: boolean): void {
     this.times.comments = [];
     const data = c?.data ?? null;
     const count = data?.comments.length ?? 0;
@@ -268,7 +282,124 @@ export class MrDetail {
         parts.push(list);
       }
     }
+    if (canWrite) parts.push(this.commentForm(id));
     this.comments.replaceChildren(...parts);
+  }
+
+  /** O campo para comentar no PR (só com escrita). */
+  private commentForm(id: string): HTMLElement {
+    const busy = this.busy === 'comment';
+    const input = textArea({ rows: 3, label: tr('Novo comentário'), placeholder: tr('Escreva um comentário (Markdown)…') });
+    input.value = this.draft;
+    input.dataset.focus = 'comment-text';
+    input.disabled = busy;
+    const send = button(busy ? tr('Enviando…') : tr('Comentar'), () => void submit(), { small: true, primary: true });
+    send.dataset.focus = 'comment-send';
+    send.disabled = busy || !this.draft.trim();
+    const submit = async () => {
+      const body = this.draft.trim();
+      if (!body || this.busy) return;
+      if (await this.write(id, 'comment', () => this.deps.api.mrComment(id, body), tr('Comentário publicado no GitHub'))) {
+        this.draft = '';
+        this.sigs.comments = '';
+        this.render();
+      }
+    };
+    input.addEventListener('input', () => {
+      this.draft = input.value;
+      send.disabled = this.busy !== null || !this.draft.trim();
+    });
+    // Ctrl+Enter envia, como no GitHub.
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        void submit();
+      }
+    });
+    return h('div', { class: 'bd-mr-write' }, input, h('div', { class: 'bd-mr-write__foot' }, h('span', { class: 'bd-mr-field__muted', text: tr('Vai para o GitHub com a sua conta. Ctrl+Enter envia.') }), send));
+  }
+
+  /**
+   * Faz uma escrita: marca a janela como ocupada, põe o MR relido na lista e conta o resultado. Devolve se deu certo.
+   */
+  private async write(id: string, kind: NonNullable<MrDetail['busy']>, call: () => Promise<MrWriteResponse>, done: string): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = kind;
+    this.render();
+    try {
+      const res = await call();
+      this.mrs.applyWrite(res);
+      this.deps.toast('success', done);
+      return true;
+    } catch (err) {
+      this.deps.toast('warn', (err as Error).message);
+      return false;
+    } finally {
+      this.busy = null;
+      this.render();
+    }
+  }
+
+  /** A janela de editar: título, destino e descrição. Só o que mudou é enviado. */
+  private openEdit(mr: MergeRequestView): void {
+    const title = textInput({ maxLength: 256 });
+    title.value = mr.title;
+    const target = textInput({ maxLength: 250 });
+    target.value = mr.targetBranch;
+    const description = textArea({ rows: 12 });
+    description.value = mr.description ?? '';
+    const d = dialog({ title: tr('Editar {0}', [mr.ref]), size: 'md', class: 'bd-mr-edit', onClose: () => d.el.remove() });
+    const save = button(tr('Salvar no GitHub'), () => void submit(), { primary: true });
+    const submit = async () => {
+      const patch: MrEditRequest = {};
+      if (title.value.trim() !== mr.title) patch.title = title.value.trim();
+      if (target.value.trim() !== mr.targetBranch) patch.targetBranch = target.value.trim();
+      if (description.value !== (mr.description ?? '')) patch.description = description.value;
+      if (!Object.keys(patch).length) return d.close();
+      if (!title.value.trim() || !target.value.trim()) return this.deps.toast('warn', tr('O título e a branch de destino não podem ficar vazios.'));
+      save.disabled = true;
+      const ok = await this.write(mr.id, 'edit', () => this.deps.api.mrEdit(mr.id, patch), tr('{0} atualizado no GitHub', [mr.ref]));
+      save.disabled = false;
+      if (ok) d.close();
+    };
+    d.body.append(field(tr('Título'), title), field(tr('Branch de destino'), target), field(tr('Descrição'), description, { hint: tr('Markdown, como no GitHub.') }));
+    d.footer.append(button(tr('Cancelar'), () => d.close()), save);
+    this.deps.root.append(d.el);
+    d.open();
+    title.focus({ preventScroll: true });
+  }
+
+  private async toggleState(mr: MergeRequestView): Promise<void> {
+    const closing = mr.status === 'open';
+    const ok = await confirmDialog(this.deps.root, {
+      title: closing ? tr('Fechar {0} sem mergear?', [mr.ref]) : tr('Reabrir {0}?', [mr.ref]),
+      text: closing ? tr('O pull request é fechado no GitHub e a branch continua lá. Dá para reabrir depois.') : tr('O pull request volta a ficar aberto no GitHub.'),
+      ok: closing ? tr('Fechar o PR') : tr('Reabrir o PR'),
+      danger: closing,
+    });
+    if (!ok) return;
+    await this.write(mr.id, 'state', () => this.deps.api.mrEdit(mr.id, { state: closing ? 'closed' : 'open' }), closing ? tr('{0} fechado no GitHub', [mr.ref]) : tr('{0} reaberto no GitHub', [mr.ref]));
+  }
+
+  private async merge(mr: MergeRequestView): Promise<void> {
+    const sha = mr.headSha;
+    if (!sha) return;
+    const ok = await confirmDialog(this.deps.root, {
+      title: tr('Mergear {0}?', [mr.ref]),
+      text: tr('"{0}": a branch {1} entra em {2} com um merge commit (ponta {3}). Isto não tem volta. Se o PR ganhou commit depois do que está na tela, o GitHub recusa.', [mr.title, mr.sourceBranch, mr.targetBranch, sha.slice(0, 12)]),
+      ok: tr('Mergear em {0}', [mr.targetBranch]),
+      danger: true,
+    });
+    if (!ok) return;
+    await this.write(mr.id, 'merge', () => this.deps.api.mrMerge(mr.id, sha), tr('{0} mergeado em {1}', [mr.ref, mr.targetBranch]));
+  }
+
+  /** Por que o merge não está disponível agora (null: está). */
+  private mergeBlock(mr: MergeRequestView): string | null {
+    if (mr.draft) return tr('É um rascunho: marque como pronto no GitHub antes de mergear.');
+    if (mr.mergeStatus === 'dirty') return tr('Há conflitos com a branch de destino: resolva antes de mergear.');
+    if (!mr.headSha) return tr('O commit da ponta ainda não foi lido: sincronize os MRs.');
+    return null;
   }
 
   private comment(c: SourceComment): HTMLElement {
@@ -278,10 +409,24 @@ export class MrDetail {
     return h('article', { class: `bd-mr-comment${isOpenThread(c.status) ? ' is-open' : ''}` }, meta, sourceTextBlock(c.format === 'html' ? 'html' : 'markdown', c.content));
   }
 
-  private buildFooter(entry: MrEntry, actions: ReturnType<BoardDeps['plugins']['mrActions']>): void {
+  private buildFooter(entry: MrEntry, actions: ReturnType<BoardDeps['plugins']['mrActions']>, canWrite: boolean): void {
     const { mr } = entry;
     const controls = actions.map((a) => actionControl(this.deps, a)).filter((c): c is HTMLElement => !!c);
     controls.forEach((c, i) => (c.dataset.focus = `action-${i}`));
+    if (canWrite && mr.status !== 'merged') {
+      const busy = this.busy !== null;
+      const add = (key: string, btn: HTMLButtonElement, disabled = false) => {
+        btn.dataset.focus = key;
+        btn.disabled = busy || disabled;
+        controls.push(btn);
+      };
+      add('write-edit', button(tr('Editar'), () => this.openEdit(mr), { title: tr('Mudar o título, a descrição ou a branch de destino no GitHub') }));
+      add('write-state', button(this.busy === 'state' ? tr('Enviando…') : mr.status === 'open' ? tr('Fechar o PR') : tr('Reabrir o PR'), () => void this.toggleState(mr)));
+      if (mr.status === 'open') {
+        const block = this.mergeBlock(mr);
+        add('write-merge', button(this.busy === 'merge' ? tr('Mergeando…') : tr('Mergear'), () => void this.merge(mr), { title: block ?? tr('Mergear em {0} (pede confirmação)', [mr.targetBranch]) }), !!block);
+      }
+    }
     const url = safeHttpUrl(mr.url);
     if (url) {
       const open = linkButton(tr('Abrir no {0}', [sourceLabel(mr.source)]), url, { icon: BOARD_ICONS.link, primary: !actions.some((a) => a.primary) });

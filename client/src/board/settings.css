@@ -500,3 +500,12 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+
+/* ------------------------------------------------------------------ repositórios com escrita */
+
+.bd-cfg-checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}

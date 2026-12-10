@@ -13,6 +13,8 @@ import type {
   ItemSourceResponse,
   MergeRequestsResponse,
   MrCommentsResponse,
+  MrEditRequest,
+  MrWriteResponse,
   SourceStatus,
   SyncResult,
   SyncSourceId,
@@ -76,6 +78,12 @@ export interface BoardApi {
   mergeRequests(): Promise<MergeRequestsResponse>;
   /** GET /merge-requests/:id/comments[?refresh=1] */
   mrComments(id: string, refresh?: boolean): Promise<MrCommentsResponse>;
+  /** POST /merge-requests/:id/comments: comenta no PR (só repositórios da lista de escrita). */
+  mrComment(id: string, body: string): Promise<MrWriteResponse>;
+  /** PATCH /merge-requests/:id: título, descrição, destino, fechar ou reabrir. */
+  mrEdit(id: string, patch: MrEditRequest): Promise<MrWriteResponse>;
+  /** POST /merge-requests/:id/merge: mergeia o commit `sha` (o que a tela mostrou), já confirmado na tela. */
+  mrMerge(id: string, sha: string): Promise<MrWriteResponse>;
   /** GET /sync/status */
   syncStatus(): Promise<SyncStatusResponse>;
   /** POST /sync: sincroniza agora (tudo, ou só as fontes pedidas) e espera terminar. */
@@ -164,6 +172,9 @@ export function httpApi(fetchImpl?: typeof fetch): BoardApi {
     updateLocalCard: async (id, patch) => (await call<{ linkedTo?: string } | null>('PATCH', `/local-cards/${enc(id)}`, { body: patch })) ?? {},
     mergeRequests: () => call('GET', '/merge-requests'),
     mrComments: (id, refresh) => call('GET', `/merge-requests/${enc(id)}/comments${query({ refresh: refresh ? '1' : undefined })}`),
+    mrComment: (id, body) => call('POST', `/merge-requests/${enc(id)}/comments`, { body: { body } }),
+    mrEdit: (id, patch) => call('PATCH', `/merge-requests/${enc(id)}`, { body: patch }),
+    mrMerge: (id, sha) => call('POST', `/merge-requests/${enc(id)}/merge`, { body: { sha, confirm: true } }),
     syncStatus: () => call('GET', '/sync/status'),
     sync: (sources) => call('POST', '/sync', { body: sources?.length ? { sources } : {}, accept: isSyncResult }),
     settings: () => call('GET', '/settings'),

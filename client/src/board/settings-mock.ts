@@ -50,6 +50,8 @@ export class MockSettings {
   /** O mapa de status depois do primeiro "salvar" (antes disso vale o que os cards mostram). */
   private statusMap: Map<string, { source: 'azure' | 'gitlab' | 'jira'; sourceState: string; sourceStatus: SourceStatus }> | null = null;
   private repoRules: RepoRule[] | null = null;
+  /** A lista de repositórios com escrita (começa vazia, como no servidor). */
+  mrWriteRepos: string[] = [];
   private intervals: Record<string, number> = {};
   private removed = new Set<string>();
   private dbBytes = 1_480_000;
@@ -85,6 +87,7 @@ export class MockSettings {
       repos: base.repos.map((r) => ({ ...r, scannedAt: this.scannedAt ?? r.scannedAt })),
       plugins: [...base.plugins, ...MOCK_EXTRA_PLUGINS],
       storage: { ...base.storage, dbBytes: this.dbBytes },
+      mrWrite: { available: base.mrWrite.available, repos: this.mrWriteRepos },
     };
   }
 
@@ -99,6 +102,10 @@ export class MockSettings {
         if (!(BOARD_COLORS as readonly string[]).includes(o.color)) throw new Error(`localStatusOptions: cor desconhecida: ${o.color}`);
         labels.add(label.toLowerCase());
       }
+    }
+    if (update.mrWriteRepos) {
+      for (const r of update.mrWriteRepos) if (!base.mrWrite.available.includes(r)) throw new Error('mrWriteRepos: só os repositórios de github[] do board.json podem ter escrita');
+      this.mrWriteRepos = [...update.mrWriteRepos];
     }
     if (update.intervals) {
       for (const [k, seconds] of Object.entries(update.intervals)) {

@@ -171,6 +171,10 @@ Repositórios com escrita**. Vale para repositórios seus; os MRs do Azure DevOp
 - **Quem pode chamar:** só este computador (a página e a Iris, que chega do mesmo jeito); nunca a porta do celular. O
   cartão de permissão da Iris é garantido pela Iris, não pelo quadro: o que o quadro garante é a lista.
 - `GET /api/board/merge-requests` marca com `writable: true` os PRs em que dá para escrever.
+- **Na tela:** a lista fica em Configurações → Repositórios com escrita (cada caixa salva na hora; ligar pede
+  confirmação). Nos detalhes de um PR com escrita aparecem o campo de comentar e, no rodapé, Editar (título, destino e
+  descrição), Fechar/Reabrir e Mergear, estes com confirmação. Responder a comentário de revisão, revisores e revisão
+  só existem na API por enquanto. Pelo celular nada disso aparece.
 
 ### Jira
 

@@ -4,7 +4,7 @@
 //
 // Guarda também os comentários do MR aberto nos detalhes (GET /merge-requests/:id/comments), relidos da cópia do
 // servidor quando o MR muda e, pelo botão "Atualizar", direto da fonte (?refresh=1).
-import type { BoardSummary, MergeRequestsResponse, MergeRequestView, MrCommentsResponse, SyncSourceId } from '../../../shared/board';
+import type { BoardSummary, MergeRequestsResponse, MergeRequestView, MrCommentsResponse, MrWriteResponse, SyncSourceId } from '../../../shared/board';
 import type { BoardApi } from './api';
 
 /** O que o MrsStore usa do BoardStore (os testes passam um de mentira). */
@@ -141,6 +141,17 @@ export class MrsStore {
     const data = await this.loadComments(id, true);
     if (!data) throw new Error(this.comments?.id === id && this.comments.error ? this.comments.error : 'cancelado');
     return data;
+  }
+
+  /**
+   * Depois de uma escrita (comentar, editar, mergear): o MR que o servidor releu entra na lista na hora e os
+   * comentários dele, se estão abertos, são lidos de novo.
+   */
+  applyWrite(res: MrWriteResponse): void {
+    const { mr } = res;
+    if (this.data) this.setData({ ...this.data, mergeRequests: this.data.mergeRequests.map((m) => (m.id === mr.id ? { ...m, ...mr } : m)) });
+    this.emit();
+    if (this.comments?.id === mr.id) void this.loadComments(mr.id, false);
   }
 
   private async loadComments(id: string, fromSource: boolean): Promise<MrCommentsResponse | null> {

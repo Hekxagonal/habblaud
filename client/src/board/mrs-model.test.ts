@@ -349,7 +349,7 @@ describe('os MRs de demonstração', () => {
     const list = data.mergeRequests;
     expect(new Set(list.map((m) => m.id)).size).toBe(list.length);
     expect(new Set(list.map((m) => m.status))).toEqual(new Set(['open', 'merged', 'closed']));
-    expect(new Set(list.map((m) => m.source))).toEqual(new Set(['azure', 'gitlab']));
+    expect(new Set(list.map((m) => m.source))).toEqual(new Set(['azure', 'gitlab', 'github']));
     expect(list.some((m) => m.draft)).toBe(true);
     expect(list.some((m) => m.description)).toBe(true);
     expect(list.some((m) => m.links.some((l) => !l.stored && l.url))).toBe(true);
@@ -358,7 +358,7 @@ describe('os MRs de demonstração', () => {
     // O servidor manda a origem do sync com a fonte na frente; os grupos por fonte dependem disso.
     const origins = new Set(list.map((m) => `${m.source}:${m.origin}`));
     expect(new Set(data.syncs.map((s) => s.origin))).toEqual(origins);
-    expect(buildMrGroups(buildEntries(list, () => null), buildEntries(list, () => null), 'source', data.syncs)).toHaveLength(2);
+    expect(buildMrGroups(buildEntries(list, () => null), buildEntries(list, () => null), 'source', data.syncs)).toHaveLength(3);
     expect(failedSyncs(data.syncs)).toHaveLength(1);
   });
 });

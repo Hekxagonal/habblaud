@@ -2,7 +2,7 @@
 // Ana Souza e Bruno Lima, gitlab.example.com) e mora na memória da página: nada vai ao servidor. Os cards cobrem cada
 // estado visual (as três fontes, as cinco colunas, história com e sem filhos, os selos do agente, status manual,
 // fixado, anotações, prioridade, checklist, estado sem mapa, sem pasta) e um plugin pequeno usa todos os pontos da API.
-import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type CardRepo, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
+import { SOURCE_STATUSES, type BoardCard, type BoardPluginInfo, type BoardResponse, type BoardSettingsResponse, type BoardSource, type BoardSummary, type CardRepo, type ChildSummary, type ClaudeStatus, type ItemDetails, type ItemSourceResponse, type LocalStatus, type MergeRequestView, type MergeRequestsResponse, type MrEditRequest, type MrWriteResponse, type SourceComment, type SourceStatus, type SyncResult, type SyncSourceId, type SyncSourceState, type SyncStatusResponse } from '../../../shared/board';
 import type { BoardClientPlugin, BoardClientPluginFactory } from '../../../shared/board-plugin';
 import type { BoardApi, NewLocalCard } from './api';
 import { MOCK_IRIS_NOTE, mockItemDetails, mockItemSource } from './modal-mock';
@@ -286,6 +286,19 @@ export function mockMergeRequests(now: number): MergeRequestsResponse {
       mr(91, 'Fila para o envio de e-mails', { draft: true, sourceBranch: 'feat/fila-emails', updatedAt: iso(now, 1) }),
       mr(84, 'Webhook de pagamento aprovado', { status: 'merged', sourceState: 'merged', author: 'Bruno Lima', roles: ['reviewer'], reviewers: [{ name: 'Ana Souza', vote: 'approved', required: true }], closedAt: iso(now, 30), mergeCommit: '4f2a9c1' }),
       {
+        ...mr(12, 'Corrige o cálculo do frete', { description: 'Fecha a task do frete.', updatedAt: iso(now, 0.4), reviewers: [], mergeStatus: 'clean', plugins: {} }),
+        id: 'github:acme:9001',
+        source: 'github',
+        origin: 'acme',
+        ref: 'loja-web#12',
+        url: 'https://github.com/acme/loja-web/pull/12',
+        project: 'acme/loja-web',
+        repo: 'loja-web',
+        sourceState: 'open',
+        sourceBranch: 'corrige-frete',
+        headSha: '3f9c2a7d1b4e5f60718293a4b5c6d7e8f9012345',
+      },
+      {
         ...mr(117, 'Total do pedido com frete grátis', { updatedAt: iso(now, 0.6) }),
         id: 'azure:acme:117',
         source: 'azure',
@@ -450,16 +463,62 @@ export class MockApi implements BoardApi {
     return {};
   }
 
+  /** O que as escritas de mentira mudaram nos PRs, e os comentários que elas criaram. */
+  private mrPatches = new Map<string, Partial<MergeRequestView>>();
+  private mrNewComments = new Map<string, SourceComment[]>();
+
   async mergeRequests(): Promise<MergeRequestsResponse> {
-    return mockMergeRequests(this.now());
+    const data = mockMergeRequests(this.now());
+    const writable = new Set(this.config.mrWriteRepos.map((r) => r.toLowerCase()));
+    return {
+      ...data,
+      mergeRequests: data.mergeRequests.map((m) => ({ ...m, ...this.mrPatches.get(m.id), ...(m.source === 'github' && writable.has(m.project.toLowerCase()) ? { writable: true } : {}) })),
+    };
+  }
+
+  /** Uma escrita de mentira: as mesmas recusas do servidor que a tela pode provocar. */
+  private async mrWrite(id: string, change: (mr: MergeRequestView) => Partial<MergeRequestView>): Promise<MrWriteResponse> {
+    await wait(400);
+    const find = async () => (await this.mergeRequests()).mergeRequests.find((m) => m.id === id);
+    const mr = await find();
+    if (!mr) throw new Error('MR não encontrado');
+    if (!mr.writable) throw new Error(`repositório fora da lista de escrita: ${mr.project} (a lista fica na aba Configurações do quadro)`);
+    this.mrPatches.set(id, { ...this.mrPatches.get(id), ...change(mr), updatedAt: new Date(this.now()).toISOString() });
+    this.bump();
+    return { mr: (await find())!, url: mr.url };
+  }
+
+  mrComment(id: string, body: string): Promise<MrWriteResponse> {
+    return this.mrWrite(id, () => {
+      this.mrNewComments.set(id, [...(this.mrNewComments.get(id) ?? []), { author: 'Ana Souza', at: new Date(this.now()).toISOString(), format: 'markdown', content: body }]);
+      return {};
+    });
+  }
+
+  mrEdit(id: string, patch: MrEditRequest): Promise<MrWriteResponse> {
+    return this.mrWrite(id, () => ({
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {}),
+      ...(patch.targetBranch !== undefined ? { targetBranch: patch.targetBranch } : {}),
+      ...(patch.state === 'closed' ? { status: 'closed' as const, sourceState: 'closed', closedAt: new Date(this.now()).toISOString(), mergeStatus: null } : {}),
+      ...(patch.state === 'open' ? { status: 'open' as const, sourceState: 'open', closedAt: null, mergeStatus: 'clean' } : {}),
+    }));
+  }
+
+  mrMerge(id: string, sha: string): Promise<MrWriteResponse> {
+    return this.mrWrite(id, (mr) => {
+      if (mr.headSha !== sha) throw new Error(`o GitHub recusou (${mr.ref}): Head branch was modified. Review and try the merge again.`);
+      return { status: 'merged' as const, sourceState: 'merged', closedAt: new Date(this.now()).toISOString(), mergeStatus: null, mergeCommit: '9a8b7c6d5e4f30211203f4e5d6c7b8a901234567' };
+    });
   }
 
   async mrComments(id: string, refresh = false): Promise<Awaited<ReturnType<BoardApi['mrComments']>>> {
-    const mr = mockMergeRequests(this.now()).mergeRequests.find((m) => m.id === id);
+    const mr = (await this.mergeRequests()).mergeRequests.find((m) => m.id === id);
     if (!mr) throw new Error('MR não encontrado');
     // Ler "na fonte" demora um pouco, como de verdade.
     await wait(refresh ? 700 : 150);
-    return mockMrComments(mr, this.now(), refresh);
+    const data = mockMrComments(mr, this.now(), refresh);
+    return { ...data, comments: [...data.comments, ...(this.mrNewComments.get(id) ?? [])] };
   }
 
   async syncStatus(): Promise<SyncStatusResponse> {
@@ -504,7 +563,8 @@ export class MockApi implements BoardApi {
     if (update.localStatusOptions) this.board = { ...this.board, localStatusOptions: update.localStatusOptions };
     // O mapa novo vale para os cards na hora (o servidor refaz a coluna de cada um ao salvar).
     if (update.statusMap) this.board = { ...this.board, cards: this.board.cards.map((c) => this.config.applyStatus(c)) };
-    if (update.localStatusOptions || update.statusMap) this.bump();
+    // A lista de escrita muda o que a lista de MRs marca: o `rev` sobe, como no servidor (o banco mudou).
+    if (update.localStatusOptions || update.statusMap || update.mrWriteRepos) this.bump();
     else this.changed();
     return this.settings();
   }
