@@ -56,7 +56,75 @@
 }
 
 .bd-cfg__plate {
+  display: block;
   margin: 0;
+}
+
+/* ------------------------------------------------------------------ busca e seções que abrem e fecham */
+
+.bd-cfg__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bd-cfg__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bd-cfg__h {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+
+.bd-cfg__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bd-cfg__toggle:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 3px;
+}
+
+/* A seta de giz: para baixo com a seção aberta, para o lado com ela fechada. */
+.bd-cfg__chev {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 7px 5px 0;
+  border-color: var(--chalk-soft) transparent transparent;
+}
+
+.bd-cfg__toggle:hover .bd-cfg__chev {
+  border-top-color: var(--chalk);
+}
+
+.bd-cfg__sec.is-collapsed .bd-cfg__chev {
+  transform: rotate(-90deg);
+}
+
+.bd-cfg__sec.is-collapsed > :not(.bd-cfg__head),
+.bd-cfg__sec.is-filtered {
+  display: none;
+}
+
+/* Com as seções fechadas, as plaquinhas ficam mais juntas. */
+.bd-cfg__col:has(.bd-cfg__sec.is-collapsed) {
+  gap: 14px;
 }
 
 .bd-cfg__sub {

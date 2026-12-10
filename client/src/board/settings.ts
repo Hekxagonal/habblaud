@@ -5,6 +5,8 @@
 // Os dados vêm de GET /settings, /items?hidden=1, /plugins e /storage, e são relidos quando o `rev` do quadro sobe.
 // Cada seção tem o próprio rascunho, e uma barra fixa embaixo salva (ou descarta) todos de uma vez: o que foi mexido
 // e ainda não salvo fica na tela mesmo que os dados cheguem de novo. Digitar não refaz a seção (o cursor fica onde está): só os botões de salvar e os avisos são acertados.
+// A página é longa: cada seção abre e fecha pela plaquinha dela (o que está aberto fica guardado no navegador) e a
+// busca do topo mostra só as seções que têm o texto procurado, já abertas.
 // Sem `canWrite()` (pelo celular) tudo aparece só para leitura. As regras puras estão em board/settings-model.ts.
 import { intlLocale, tr } from '../../../shared/i18n';
 import {
@@ -33,6 +35,7 @@ import {
   candidateRepos,
   draftSeconds,
   filterCandidates,
+  sectionMatches,
   formatBytes,
   intervalDraft,
   intervalError,
@@ -61,7 +64,7 @@ import {
 } from './settings-model';
 import { BOARD_ICONS } from './sprites';
 import type { BoardDeps, BoardTab } from './types';
-import { button, checkbox, confirmDialog, dateOnly, dateTime, iconBtn, popoverOpen, selectField, tag, textInput, type PickOption } from './ui';
+import { button, checkbox, confirmDialog, dateOnly, dateTime, iconBtn, popoverOpen, selectField, setButtonLabel, tag, textInput, type PickOption } from './ui';
 import { TAB_SETTINGS } from './url';
 
 /** Espera antes de reler depois que o `rev` sobe (um sync mexe no banco várias vezes seguidas). */
@@ -71,9 +74,28 @@ type Section = 'sync' | 'status' | 'options' | 'repos' | 'mrWrite' | 'hidden' | 
 
 const msg = (err: unknown): string => (err instanceof Error && err.message ? err.message : String(err));
 
+/** O título de uma seção: a plaquinha é o botão que abre e fecha a seção (o clique é tratado em `SettingsTab`). */
 function heading(label: string, ...extra: Built[]): HTMLElement {
   const safe = pixelFontSafe(label.toLowerCase());
-  return h('div', { class: 'bd-cfg__head' }, h('h2', { class: `bd-plate bd-cfg__plate${safe ? '' : ' is-plain'}`, text: label }), ...extra.filter((n): n is Node => !!n));
+  const toggle = h(
+    'button',
+    { class: 'bd-cfg__toggle', type: 'button', attrs: { 'data-focus': 'sec-toggle', 'aria-expanded': 'true' } },
+    h('span', { class: 'bd-cfg__chev', attrs: { 'aria-hidden': 'true' } }),
+    h('span', { class: `bd-plate bd-cfg__plate${safe ? '' : ' is-plain'}`, text: label }),
+  );
+  return h('div', { class: 'bd-cfg__head' }, h('h2', { class: 'bd-cfg__h' }, toggle), ...extra.filter((n): n is Node => !!n));
+}
+
+/** Onde o navegador guarda as seções abertas. */
+const OPEN_KEY = 'habblaud.board.settings.open';
+
+function readOpen(): Set<string> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]');
+    return new Set(Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []);
+  } catch {
+    return new Set();
+  }
 }
 
 const para = (text: string, cls = 'bd-cfg__muted'): HTMLElement => h('p', { class: cls, text });
@@ -190,6 +212,11 @@ export class SettingsTab implements BoardTab {
   /** Sobe quando a seção muda de forma (linha a mais, a menos, trocada de lugar): entra na assinatura dela. */
   private revs: Record<Section, number> = { sync: 0, status: 0, options: 0, repos: 0, mrWrite: 0, hidden: 0, storage: 0 };
   private bar: SaveBar | null = null;
+  /** As seções abertas (as outras mostram só a plaquinha), a busca e as que foram fechadas no meio de uma busca. */
+  private open = readOpen();
+  private query = '';
+  private closedInSearch = new Set<string>();
+  private tools: { el: HTMLElement; all: HTMLButtonElement; empty: HTMLElement } | null = null;
   private lastRev: number | null = null;
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   private loadSeq = 0;
@@ -208,16 +235,113 @@ export class SettingsTab implements BoardTab {
   /** O bloco de cada seção que tem ações. */
   private readonly parts: Record<Section, Part> = { sync: this.pSync, status: this.pStatus, options: this.pOptions, repos: this.pRepos, mrWrite: this.pMrWrite, hidden: this.pHidden, storage: this.pStorage };
 
+  /** Todas as seções, na ordem da tela. */
+  private readonly sections: Record<string, Part> = {
+    config: this.pConfig,
+    sync: this.pSync,
+    status: this.pStatus,
+    options: this.pOptions,
+    repos: this.pRepos,
+    mrWrite: this.pMrWrite,
+    hidden: this.pHidden,
+    plugins: this.pPlugins,
+    storage: this.pStorage,
+  };
+
   constructor(protected readonly deps: BoardDeps) {}
+
+  // ---------------------------------------------------------------- busca e seções que abrem e fecham
+
+  private buildTools(): NonNullable<SettingsTab['tools']> {
+    const search = textInput({ type: 'search', placeholder: tr('Buscar nas configurações…'), label: tr('Buscar nas configurações') });
+    search.classList.add('bd-cfg__search');
+    search.value = this.query;
+    search.addEventListener('input', () => {
+      this.query = search.value;
+      this.closedInSearch.clear();
+      this.applyFold();
+    });
+    const all = button('', () => this.toggleAll(), { small: true });
+    const empty = h('p', { class: 'bd-cfg__muted', role: 'status', hidden: true });
+    return { el: h('div', { class: 'bd-cfg__tools' }, search, all), all, empty };
+  }
+
+  private saveOpen(): void {
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify([...this.open]));
+    } catch {
+      // Sem armazenamento (modo privado): vale só enquanto a página está aberta.
+    }
+  }
+
+  private toggleSection(key: string): void {
+    if (this.query.trim()) {
+      // Na busca as seções achadas vêm abertas; fechar uma vale só para esta busca.
+      if (!this.closedInSearch.delete(key)) this.closedInSearch.add(key);
+    } else {
+      if (!this.open.delete(key)) this.open.add(key);
+      this.saveOpen();
+    }
+    this.applyFold();
+  }
+
+  private toggleAll(): void {
+    const keys = Object.keys(this.sections);
+    if (this.query.trim()) {
+      if (this.closedInSearch.size) this.closedInSearch.clear();
+      else for (const k of keys) this.closedInSearch.add(k);
+    } else {
+      this.open = keys.every((k) => this.open.has(k)) ? new Set() : new Set(keys);
+      this.saveOpen();
+    }
+    this.applyFold();
+  }
+
+  /** Acerta o que cada seção mostra: fechada (só a plaquinha), aberta, ou fora da busca. Barato: roda a cada redesenho. */
+  private applyFold(): void {
+    if (!this.tools) return;
+    const searching = !!this.query.trim();
+    let shown = 0;
+    let closed = 0;
+    for (const [key, part] of Object.entries(this.sections)) {
+      const el = part.el;
+      let match = true;
+      if (searching) {
+        // O que está escrito na seção e o que está digitado nos campos dela.
+        const values = [...el.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"])')].map((i) => i.value);
+        match = sectionMatches(`${el.textContent ?? ''} ${values.join(' ')}`, this.query);
+      }
+      const collapsed = searching ? this.closedInSearch.has(key) : !this.open.has(key);
+      el.classList.toggle('is-filtered', !match);
+      el.classList.toggle('is-collapsed', collapsed);
+      el.querySelector('.bd-cfg__toggle')?.setAttribute('aria-expanded', String(!collapsed));
+      if (match && !el.hidden) {
+        shown++;
+        if (collapsed) closed++;
+      }
+    }
+    const label = shown > 0 && closed === 0 ? tr('Fechar todas') : tr('Abrir todas');
+    if (this.tools.all.textContent !== label) setButtonLabel(this.tools.all, label);
+    this.tools.all.disabled = shown === 0;
+    const none = searching && shown === 0 && !!this.data;
+    this.tools.empty.hidden = !none;
+    if (none) this.tools.empty.textContent = tr('Nenhuma seção tem "{0}".', [this.query.trim()]);
+  }
 
   label(): string {
     return tr('Configurações');
   }
 
   mount(root: HTMLElement): void {
-    const parts = [this.intro, this.pConfig, this.pSync, this.pStatus, this.pOptions, this.pRepos, this.pMrWrite, this.pHidden, this.pPlugins, this.pStorage];
-    for (const p of parts) p.reset();
-    this.el = h('div', { class: 'bd-cfg' }, h('div', { class: 'bd-cfg__col' }, ...parts.map((p) => p.el)), (this.bar = this.saveBar()).el);
+    for (const p of [this.intro, ...Object.values(this.sections)]) p.reset();
+    for (const [key, p] of Object.entries(this.sections)) p.el.dataset.sec = key;
+    this.tools = this.buildTools();
+    this.el = h('div', { class: 'bd-cfg' }, h('div', { class: 'bd-cfg__col' }, this.tools.el, this.intro.el, ...Object.values(this.sections).map((p) => p.el), this.tools.empty), (this.bar = this.saveBar()).el);
+    // As plaquinhas são refeitas com as seções: um ouvinte só, na aba.
+    this.el.addEventListener('click', (ev) => {
+      const key = (ev.target as HTMLElement).closest?.('.bd-cfg__toggle')?.closest<HTMLElement>('.bd-cfg__sec')?.dataset.sec;
+      if (key) this.toggleSection(key);
+    });
     root.append(this.el);
     this.lastRev = this.deps.store.summary?.rev ?? null;
     void this.load();
@@ -231,6 +355,7 @@ export class SettingsTab implements BoardTab {
     this.el?.remove();
     this.el = null;
     this.bar = null;
+    this.tools = null;
   }
 
   // ---------------------------------------------------------------- dados
@@ -435,7 +560,7 @@ export class SettingsTab implements BoardTab {
       return out;
     });
     this.bar?.sync();
-    if (!d) return;
+    if (!d) return this.applyFold();
 
     this.pConfig.draw([d.sources, d.configError, d.reposRoot], () => this.buildConfig(d));
     this.pSync.draw([d.autoSync, d.intervals, canWrite, busy('sync'), this.revs.sync], () => this.buildSync(d, canWrite));
@@ -448,6 +573,7 @@ export class SettingsTab implements BoardTab {
     this.pPlugins.draw([d.plugins, pluginErrors], () => this.buildPlugins(d.plugins, new Map(pluginErrors)));
     const idle = canWrite ? this.idleCards() : [];
     this.pStorage.draw([d.storage, this.storage, canWrite, busy('storage'), this.revs.storage, idle.map((c) => [c.id, c.title, c.sourceState, c.updatedAt])], () => this.buildStorage(d, canWrite, idle));
+    this.applyFold();
   }
 
   // ---------------------------------------------------------------- fontes e board.json

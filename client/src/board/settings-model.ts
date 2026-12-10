@@ -220,3 +220,23 @@ export function candidateRepos(items: readonly CleanupItem[]): string[] {
 export function selectedIds(shown: readonly CleanupItem[], selected: ReadonlySet<string>): string[] {
   return shown.filter((c) => selected.has(c.id)).map((c) => c.id);
 }
+
+// ---------------------------------------------------------------- busca nas seções
+
+/** Um texto para comparar na busca: sem acentos, em minúsculas, com os espaços juntos. */
+export function foldText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A seção serve à busca se o texto dela tem todas as palavras procuradas (busca vazia: todas servem). */
+export function sectionMatches(sectionText: string, query: string): boolean {
+  const words = foldText(query).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  const text = foldText(sectionText);
+  return words.every((w) => text.includes(w));
+}

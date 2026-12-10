@@ -159,6 +159,11 @@ export const BOARD_SETTINGS_EN: Readonly<Record<string, string>> = {
   "Ligar a escrita": "Turn on write access",
   "Escrita ligada em {0}.": "Write access turned on for {0}.",
   "Escrita desligada em {0}.": "Write access turned off for {0}.",
+  "Buscar nas configurações…": "Search the settings…",
+  "Buscar nas configurações": "Search the settings",
+  "Fechar todas": "Close all",
+  "Abrir todas": "Open all",
+  "Nenhuma seção tem \"{0}\".": "No section has \"{0}\".",
 };
 
 export const BOARD_SETTINGS_ES: Readonly<Record<string, string>> = {
@@ -321,6 +326,11 @@ export const BOARD_SETTINGS_ES: Readonly<Record<string, string>> = {
   "Ligar a escrita": "Activar la escritura",
   "Escrita ligada em {0}.": "Escritura activada en {0}.",
   "Escrita desligada em {0}.": "Escritura desactivada en {0}.",
+  "Buscar nas configurações…": "Buscar en la configuración…",
+  "Buscar nas configurações": "Buscar en la configuración",
+  "Fechar todas": "Cerrar todas",
+  "Abrir todas": "Abrir todas",
+  "Nenhuma seção tem \"{0}\".": "Ninguna sección tiene \"{0}\".",
 };
 
 export const BOARD_SETTINGS_FR: Readonly<Record<string, string>> = {
@@ -483,4 +493,9 @@ export const BOARD_SETTINGS_FR: Readonly<Record<string, string>> = {
   "Ligar a escrita": "Activer l'écriture",
   "Escrita ligada em {0}.": "Écriture activée sur {0}.",
   "Escrita desligada em {0}.": "Écriture désactivée sur {0}.",
+  "Buscar nas configurações…": "Rechercher dans les paramètres…",
+  "Buscar nas configurações": "Rechercher dans les paramètres",
+  "Fechar todas": "Tout fermer",
+  "Abrir todas": "Tout ouvrir",
+  "Nenhuma seção tem \"{0}\".": "Aucune section ne contient « {0} ».",
 };

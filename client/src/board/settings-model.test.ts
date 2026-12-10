@@ -239,3 +239,15 @@ describe('sameJson', () => {
     expect(sameJson([{ a: 1 }], [{ a: 2 }])).toBe(false);
   });
 });
+
+describe('a busca nas seções', () => {
+  it('ignora acentos, maiúsculas e espaços a mais, e pede todas as palavras', async () => {
+    const { foldText, sectionMatches } = await import('./settings-model');
+    expect(foldText('  Repositórios   com ESCRITA ')).toBe('repositorios com escrita');
+    expect(sectionMatches('Sync automático Sincronizar sozinho, de tempos em tempos', 'automatico')).toBe(true);
+    expect(sectionMatches('Sync automático Sincronizar sozinho', 'sync tempos')).toBe(false);
+    expect(sectionMatches('Pastas do código loja/api', 'CODIGO api')).toBe(true);
+    expect(sectionMatches('Plugins', '')).toBe(true);
+    expect(sectionMatches('Plugins', '   ')).toBe(true);
+  });
+});
