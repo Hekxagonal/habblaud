@@ -5,7 +5,7 @@ import { assertReadOnly, CliError, createBoardCli, firstErrorLine, type Cli, typ
 
 const HOST = 'gitlab.example.com';
 const ORG = 'https://dev.azure.com/acme';
-const scope = { gitlabHosts: [HOST] };
+const scope = { gitlabHosts: [HOST], githubRepos: ['acme/loja-web'] };
 
 const allowed = (cli: Cli, args: string[], rules?: PluginCliRule[]) => expect(() => assertReadOnly(cli, args, { ...scope, rules })).not.toThrow();
 const blocked = (cli: Cli, args: string[], rules?: PluginCliRule[]) => expect(() => assertReadOnly(cli, args, { ...scope, rules })).toThrow(CliError);
@@ -82,6 +82,39 @@ describe('allowlist do glab', () => {
     blocked('glab', ['api', '--hostname', HOST]);
     blocked('glab', ['issue', 'list']);
     blocked('glab', ['mr', 'merge', '3']);
+  });
+});
+
+describe('allowlist do gh', () => {
+  it('deixa passar a leitura dos PRs, dos comentários e dos commits de um repositório configurado', () => {
+    allowed('gh', ['api', 'repos/acme/loja-web/pulls?state=all&sort=updated&direction=desc&per_page=100&page=1']);
+    allowed('gh', ['api', 'repos/acme/loja-web/pulls/12']);
+    allowed('gh', ['api', 'repos/acme/loja-web/pulls/12/reviews?per_page=100']);
+    allowed('gh', ['api', 'repos/acme/loja-web/issues/12/comments']);
+    allowed('gh', ['api', 'repos/acme/loja-web/commits/abc123/check-runs']);
+    allowed('gh', ['api', 'repos/Acme/Loja-Web/pulls']);
+  });
+
+  it('recusa qualquer flag: sem elas o `gh api` só faz GET no github.com', () => {
+    for (const flags of [['-X', 'POST'], ['--method', 'DELETE'], ['--method=PUT'], ['-f', 'title=x'], ['-F', 'title=x'], ['--field', 'body=x'], ['--raw-field', 'body=x'], ['--input', 'corpo.json'], ['--hostname', 'github.outro.example'], ['--paginate'], ['-H', 'X-HTTP-Method-Override: DELETE']]) {
+      blocked('gh', ['api', 'repos/acme/loja-web/pulls/12', ...flags]);
+      blocked('gh', ['api', ...flags, 'repos/acme/loja-web/pulls/12']);
+    }
+  });
+
+  it('recusa repositório fora da configuração, outros recursos, graphql e o que não é `gh api`', () => {
+    blocked('gh', ['api', 'repos/acme/outro/pulls']);
+    blocked('gh', ['api', 'repos/outra/loja-web/pulls']);
+    blocked('gh', ['api', 'repos/acme/loja-web']);
+    blocked('gh', ['api', 'repos/acme/loja-web/contents/.env']);
+    blocked('gh', ['api', 'repos/acme/loja-web/pulls/../../outro/pulls']);
+    blocked('gh', ['api', 'user']);
+    blocked('gh', ['api', 'graphql']);
+    blocked('gh', ['api', 'https://api.github.com/repos/acme/loja-web/pulls']);
+    blocked('gh', ['api']);
+    blocked('gh', ['pr', 'merge', '12']);
+    blocked('gh', ['pr', 'list']);
+    expect(() => assertReadOnly('gh', ['api', 'repos/acme/loja-web/pulls'], { gitlabHosts: [] })).toThrow(CliError);
   });
 });
 

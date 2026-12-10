@@ -1,13 +1,15 @@
 // Fork (Board): os comentários de um MR/PR na fonte (CLIs só de leitura), guardados em `mr_comments_cache` como os
-// detalhes de um card (source-cache.ts): as notas do GitLab (sem as de sistema) e as threads do PR do Azure DevOps
-// (sem os comentários de sistema), com o arquivo e a linha dos comentários de revisão de código.
+// detalhes de um card (source-cache.ts): as notas do GitLab (sem as de sistema), as threads do PR do Azure DevOps
+// (sem os comentários de sistema) e a conversa e as revisões do PR do GitHub, com o arquivo e a linha dos comentários
+// de revisão de código.
 //
-// A cópia vale enquanto o MR não muda: o GitLab mexe no updated_at a cada comentário novo, então uma cópia lida para
-// aquela data (ou depois) vale. No Azure o updatedAt daqui é só a data de fechamento ou de criação: a cópia de um PR
-// aberto vale por AZURE_OPEN_TTL_MS, e a de um fechado vale se foi lida depois do fechamento.
+// A cópia vale enquanto o MR não muda: o GitLab e o GitHub mexem no updated_at a cada comentário novo, então uma cópia
+// lida para aquela data (ou depois) vale. No Azure o updatedAt daqui é só a data de fechamento ou de criação: a cópia
+// de um PR aberto vale por AZURE_OPEN_TTL_MS, e a de um fechado vale se foi lida depois do fechamento.
 import type { MrCommentsResponse, SourceComment } from '../../../shared/board';
 import { asBool, asNum, asObj, asStrOrNull, BoardError, isObj, type BoardCtx } from '../ctx';
 import { json, type BoardDb } from '../db';
+import { fetchGithubComments } from './github';
 import { errorMessage, mrFromDb, optStr, reqArr, reqObj, reqStr, type MergeRequestRow, type MrDbRow } from './util';
 
 const AZURE_OPEN_TTL_MS = 15 * 60_000;
@@ -115,7 +117,7 @@ async function azureComments(ctx: BoardCtx, mr: MergeRequestRow): Promise<Source
 }
 
 function holds(ctx: BoardCtx, mr: MergeRequestRow, row: CacheRow): boolean {
-  if (mr.source === 'gitlab') return time(row.fetched_for) >= time(mr.updatedAt);
+  if (mr.source !== 'azure') return time(row.fetched_for) >= time(mr.updatedAt);
   if (mr.status !== 'open') return time(row.fetched_at) >= time(mr.closedAt ?? mr.updatedAt);
   return ctx.now().getTime() - time(row.fetched_at) < AZURE_OPEN_TTL_MS;
 }
@@ -137,7 +139,8 @@ export async function getMrComments(ctx: BoardCtx, mr: MergeRequestRow, opts: { 
   const mine = inFlight;
   const read = (async (): Promise<CachedMrComments> => {
     try {
-      const comments = mr.source === 'gitlab' ? await gitlabComments(ctx, mr) : await azureComments(ctx, mr);
+      const comments =
+        mr.source === 'gitlab' ? await gitlabComments(ctx, mr) : mr.source === 'github' ? await fetchGithubComments(ctx, mr.project, Number(mr.ref.split('#').pop())) : await azureComments(ctx, mr);
       const fetchedAt = ctx.now().toISOString();
       db.run(
         `INSERT INTO mr_comments_cache (mr_id, fetched_for, fetched_at, comments) VALUES (?, ?, ?, ?)

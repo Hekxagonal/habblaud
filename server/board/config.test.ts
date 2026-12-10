@@ -3,7 +3,7 @@ import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../test/fixtures';
-import { BoardConfigError, createBoardConfigStore, DEFAULT_HIDDEN_CHILD_STATES, DEFAULT_PRIORITY_LABELS, parseBoardConfig } from './config';
+import { BoardConfigError, createBoardConfigStore, DEFAULT_HIDDEN_CHILD_STATES, DEFAULT_PRIORITY_LABELS, githubRepoPaths, parseBoardConfig } from './config';
 
 const ME = { name: 'Ana Souza', user: 'ana.souza', email: 'ana.souza@acme.example' };
 const GITLAB_ME = { name: 'Ana Souza', userId: 7, username: 'ana.souza', email: 'ana.souza@acme.example' };
@@ -16,6 +16,7 @@ describe('parseBoardConfig', () => {
       azure: undefined,
       gitlab: [],
       jira: [],
+      github: [],
       doneWindowDays: 14,
       mergeRequestDays: 30,
       reposRoot: null,
@@ -105,6 +106,28 @@ describe('parseBoardConfig', () => {
 
   it('azure.hiddenChildStates vem em minúsculas', () => {
     expect(parseBoardConfig(azure({ hiddenChildStates: [' Closed ', 'Removed', ''] })).azure!.hiddenChildStates).toEqual(['closed', 'removed']);
+  });
+
+  it('github: a conta, os repositórios sem repetir e o site do Jira das chaves', () => {
+    const jira = [{ name: 'acme', site: 'acme.atlassian.net', authEmail: 'robo@acme.example', me: { accountId: 'a1' }, projects: ['LOJA'] }];
+    const config = parseBoardConfig({ jira, github: [{ name: 'Acme', owner: 'acme', me: { login: 'ana-souza' }, repos: ['loja-web', 'Loja-Web', 'loja.api'], jira: 'ACME' }] });
+    expect(config.github).toEqual([{ name: 'acme', owner: 'acme', me: { login: 'ana-souza' }, repos: ['loja-web', 'loja.api'], jira: 'acme' }]);
+    expect(githubRepoPaths(config)).toEqual(['acme/loja-web', 'acme/loja.api']);
+    expect(parseBoardConfig({ github: [{ name: 'acme', owner: 'acme', me: { login: 'ana' }, repos: ['loja-web'] }] }).github[0]!.jira).toBeNull();
+  });
+
+  it('github: valores errados lançam dizendo o campo', () => {
+    const entry = { name: 'acme', owner: 'acme', me: { login: 'ana' }, repos: ['loja-web'] };
+    const bad = (raw: unknown, where: RegExp) => expect(() => parseBoardConfig(raw)).toThrow(where);
+    bad({ github: entry }, /github tem que ser uma lista/);
+    bad({ github: [{ ...entry, name: 'Acme Ltda' }] }, /github\[0\]\.name/);
+    bad({ github: [{ ...entry, owner: 'acme/loja' }] }, /github\[0\]\.owner/);
+    bad({ github: [{ ...entry, me: {} }] }, /github\[0\]\.me\.login/);
+    bad({ github: [{ ...entry, repos: [] }] }, /github\[0\]\.repos/);
+    bad({ github: [{ ...entry, repos: ['acme/loja-web'] }] }, /github\[0\]\.repos\[0\]/);
+    bad({ github: [{ ...entry, repos: ['..'] }] }, /github\[0\]\.repos\[0\]/);
+    bad({ github: [entry, { ...entry, name: 'outra' }] }, /owner repetido/);
+    bad({ github: [{ ...entry, jira: 'acme' }] }, /não está em jira\[\]/);
   });
 
   it('gitlab: os padrões de cada host', () => {

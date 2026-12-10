@@ -6,6 +6,7 @@ substitui.
 
 - Lê o Azure e o GitLab pelas CLIs `az` e `glab`, com as credenciais que já estão na máquina, **só para leitura**: todo
   comando passa por uma lista de comandos permitidos (`server/board/cli.ts`) e nada é escrito no Azure nem no GitLab.
+- Lê os pull requests do GitHub pela CLI `gh`, pela mesma lista e também **só para leitura** (veja "GitHub" abaixo).
 - Lê o Jira por HTTPS, **só com GET** e numa lista de caminhos permitidos (`server/board/jira-http.ts`), com o token
   do `.env` (veja "Jira" abaixo). O quadro nunca escreve no Jira.
 - Guarda tudo num SQLite local, `~/.habblaud/board.db` (`node:sqlite`, embutido no Node: nenhuma dependência nova).
@@ -32,13 +33,13 @@ ligação curtos, marcados com `Fork (Board)`.
 | `server/board/index.ts` | Monta o quadro: banco, configuração, sync, agendador, plugins, rotas e o resumo do snapshot |
 | `server/board/db.ts` | O banco e as migrações |
 | `server/board/config.ts` | Lê e confere o `board.json` |
-| `server/board/cli.ts` | Quem chama `az`, `glab` e `git`, com a lista só de leitura |
+| `server/board/cli.ts` | Quem chama `az`, `glab`, `gh` e `git`, com a lista só de leitura |
 | `server/board/env.ts`, `jira-http.ts` | As chaves `BOARD_*` do `.env` e as leituras do Jira (só GET) |
 | `server/board/sources/` | Azure DevOps (WIQL, pais e filhos), GitLab (issues e labels) e Jira (JQL) |
 | `server/board/jira-routes.ts` | As leituras do Jira que a Iris pede (busca por JQL e usuários) |
 | `server/board/sync*.ts`, `scheduler.ts` | Serviço único de sync (um por vez, tempo máximo por fonte) e o automático |
 | `server/board/board.ts`, `cards.ts`, `notes.ts` | Os cards do quadro, cards locais, selo do agente e anotações |
-| `server/board/mrs/` | Merge requests e pull requests |
+| `server/board/mrs/` | Merge requests e pull requests (Azure DevOps, GitLab e GitHub) |
 | `server/board/plugins.ts` | Carrega os plugins e liga cada um aos pontos do núcleo |
 | `server/board/http.ts` | As rotas `/api/board/*` |
 | `client/src/board/` | A tela do quadro, o card, o modal, os MRs, as configurações e os quadros do escritório |
@@ -79,6 +80,15 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
       "repoLabels": { "site": "acme/site-institucional" }
     }
   ],
+  "github": [
+    {
+      "name": "acme",
+      "owner": "acme",
+      "me": { "login": "ana-souza" },
+      "repos": ["loja-web", "loja-api"],
+      "jira": "acme"
+    }
+  ],
   "doneWindowDays": 14,
   "mergeRequestDays": 30,
   "reposRoot": "C:/code",
@@ -100,6 +110,7 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
 - `gitlab[].statusLabelPrefix`: a scoped label que dá o status. Sem ela, issue aberta fica "a fazer" e fechada,
   "concluído".
 - `jira[]`: um site do Jira Cloud (veja "Jira" abaixo).
+- `github[]`: uma conta do GitHub e os repositórios cujos PRs entram na aba de MRs (veja "GitHub" abaixo).
 - `reposRoot`: a pasta com os seus checkouts. Cada card ganha a pasta onde está o código dele (pelo remote, pelos
   links do card, por regras de palavra-chave ou à mão). Uma história (User Story) tem a soma das pastas dos filhos dela
   (`repos`; `repoFolder` é a principal) e aparece no filtro de cada uma.
@@ -108,6 +119,29 @@ Sem o arquivo, o quadro abre só com os cards locais. Exemplo (os valores são d
 
 O mapa "estado na fonte → coluna", as opções de status local, as regras de pasta e os intervalos do sync automático
 ficam no banco e são editados na aba Configurações do quadro.
+
+### GitHub
+
+Os pull requests dos repositórios listados entram na aba de MRs, ao lado dos do Azure DevOps e do GitLab. Quem lê é a
+CLI `gh` desta máquina, com a conta que estiver logada nela (`gh auth status`): não há token no `board.json` nem no
+`.env`. Só passa `gh api <caminho>`, sem flag nenhuma (assim o `gh` só faz GET no github.com), e só para os pulls, as
+issues e os commits de um repositório da lista.
+
+- `name`: o nome da entrada, para as mensagens. `owner`: a conta ou organização dona dos repositórios; é a origem dos
+  PRs (`github:acme:<id do PR>`; a ref é `loja-web#12`). Uma entrada por dono.
+- `repos`: os repositórios lidos, só o nome. Entram todos os PRs abertos deles, por mais antigos que sejam, e os
+  concluídos (mergeados ou fechados) nos últimos `mergeRequestDays` dias, pela data em que foram concluídos. Não só
+  os seus.
+- `me.login`: o seu usuário no GitHub, para os papéis (autor, revisor, atribuído).
+- `jira`: o `name` de um site de `jira[]`. Com ele, a chave de uma task (`LOJA-12`) no título, na branch ou na
+  descrição do PR liga o PR ao card; a task que não está no quadro vira um link para o Jira. Sem ele, os PRs não se
+  ligam a cards.
+- Os PRs abertos trazem o estado de merge (`mergeable_state`: pode mergear, com conflitos, atrás do destino,
+  bloqueado...) e o voto de cada revisor. O GitHub calcula o estado de merge sob demanda: logo depois de um push ele
+  pode vir como "conferindo o merge", e a checagem dos MRs abertos corrige.
+- Os comentários juntam a conversa do PR, os comentários de revisão (com arquivo e linha) e o texto das revisões. Se
+  uma discussão foi resolvida o GitHub só informa pela API GraphQL, que o quadro não chama.
+- Uma leitura que o GitHub responde com 502, 503 ou 504 é tentada de novo duas vezes antes de o sync da conta falhar.
 
 ### Jira
 

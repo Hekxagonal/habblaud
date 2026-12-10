@@ -6,7 +6,7 @@
 import { mix, ramp, shade, withAlpha } from '../art/core/color';
 import { PixelBuf } from '../art/core/pixbuf';
 import { pixelIcon } from '../ui/icons';
-import type { BoardSource, ClaudeStatus } from '../../../shared/board';
+import type { BoardSource, ClaudeStatus, MrSource } from '../../../shared/board';
 import { AGENT_GLOW, CHALK, OUTLINE, PAPERS, PLATE, SLATE, WARN, WOOD, type PaperKind } from './palette';
 
 /** Pixels de tela por pixel de sprite. */
@@ -285,19 +285,21 @@ export const BOARD_ICONS = {
   story: ic(['#######', '#.....#', '#.###.#', '#.....#', '#.###.#', '#.....#', '#.#...#', '#######']),
 } as const;
 
-const SOURCE_ROWS: Readonly<Record<BoardSource, readonly string[]>> = {
+const SOURCE_ROWS: Readonly<Record<BoardSource | MrSource, readonly string[]>> = {
   // Nuvem: os cards vêm de um serviço na nuvem.
   azure: ['....###...', '..######..', '.########.', '##########', '##########', '.########.'],
   // Um ramo de git com dois nós.
   gitlab: ['##...##', '##...##', '.#...#.', '.#..##.', '.####..', '.#.....', '##.....', '##.....'],
   // Um losango: a marca de um quadro de tarefas.
   jira: ['...#...', '..###..', '.##.##.', '##...##', '.##.##.', '..###..', '...#...'],
+  // A cabeça de um gato, com as orelhas e os olhos: os PRs do GitHub.
+  github: ['#.....#', '##...##', '#######', '#.###.#', '#######', '.#####.', '..###..'],
   // Um monitor: o card mora neste computador.
   local: ['#########', '#.......#', '#.......#', '#.......#', '#########', '...###...', '..#####..'],
 };
 
 /** O ícone genérico da fonte (SVG em pixels, na cor do texto). */
-export function sourceIcon(source: BoardSource): string {
+export function sourceIcon(source: BoardSource | MrSource): string {
   return ic(SOURCE_ROWS[source]);
 }
 

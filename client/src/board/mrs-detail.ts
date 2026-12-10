@@ -179,7 +179,8 @@ export class MrDetail {
     rows.push([tr('Status'), status]);
     // Os campos dos plugins vêm logo depois do status (é onde um plugin explica o status que pôs).
     for (const f of fields) rows.push([f.label, pluginFieldValue(f)]);
-    rows.push([tr('Projeto'), `${mr.origin} / ${mr.project}`]);
+    // No GitHub o projeto já traz o dono ("acme/loja-web").
+    rows.push([tr('Projeto'), mr.source === 'github' ? mr.project : `${mr.origin} / ${mr.project}`]);
     rows.push([tr('Repositório'), mr.repo]);
     rows.push([
       tr('Branches'),

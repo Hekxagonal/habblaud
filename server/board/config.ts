@@ -1,6 +1,6 @@
 // Fork (Board): a configuração do quadro, <dataDir>/board.json. É onde fica tudo o que é de quem usa: a organização do
-// Azure DevOps, os hosts do GitLab, os sites do Jira, as identidades, os campos e rótulos próprios do time e os plugins
-// ligados. O arquivo é local e nunca entra no repositório (docs/board.md tem um exemplo sem dados de ninguém). Segredo
+// Azure DevOps, os hosts do GitLab, os sites do Jira, os repositórios do GitHub, as identidades, os campos e rótulos
+// próprios do time e os plugins ligados. O arquivo é local e nunca entra no repositório (docs/board.md tem um exemplo sem dados de ninguém). Segredo
 // nenhum fica aqui: o token do Jira vem do .env (server/board/env.ts).
 //
 // Sem o arquivo, o quadro abre só com os cards locais.
@@ -72,10 +72,28 @@ export interface JiraConfig {
   maxIssues: number;
 }
 
+/**
+ * Uma conta ou organização do GitHub (github.com) e os repositórios dela cujos PRs entram na aba de MRs. Quem lê é o
+ * `gh` desta máquina, com a conta que estiver logada nele.
+ */
+export interface GithubConfig {
+  /** "runica": o nome da entrada (para as mensagens e as chaves do .env). */
+  name: string;
+  /** A conta ou organização dona dos repositórios ("acme"). É o `origin` dos PRs. */
+  owner: string;
+  /** Quem sou eu no GitHub, para os papéis (autor, revisor, atribuído). */
+  me: { login: string };
+  /** Os repositórios lidos, só o nome ("loja-web"). */
+  repos: string[];
+  /** O `name` do site do Jira cujas chaves ("LOJA-12") os PRs citam; null = os PRs não se ligam a cards. */
+  jira: string | null;
+}
+
 export interface BoardConfig {
   azure?: AzureConfig;
   gitlab: GitlabHostConfig[];
   jira: JiraConfig[];
+  github: GithubConfig[];
   /** Concluídos há mais de N dias saem do quadro. */
   doneWindowDays: number;
   /** A tela de MRs mostra os com atividade nos últimos N dias. */
@@ -281,6 +299,44 @@ function parseJira(raw: unknown): JiraConfig[] {
   });
 }
 
+const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const GITHUB_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+function parseGithub(raw: unknown, jiraNames: string[]): GithubConfig[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new BoardConfigError('board.json: github tem que ser uma lista de contas');
+  const names = new Set<string>();
+  const owners = new Set<string>();
+  return raw.map((g, i) => {
+    const at = `github[${i}]`;
+    if (!isObj(g)) throw new BoardConfigError(`board.json: ${at} inválido`);
+    const name = str(g.name, `${at}.name`).toLowerCase();
+    if (!/^[a-z][a-z0-9_]{0,30}$/.test(name)) throw new BoardConfigError(`board.json: ${at}.name tem que ter só letras minúsculas, dígitos e _ (ex.: "acme")`);
+    if (names.has(name)) throw new BoardConfigError(`board.json: ${at}.name repetido: "${name}"`);
+    names.add(name);
+    const owner = str(g.owner, `${at}.owner`);
+    if (!GITHUB_OWNER_RE.test(owner)) throw new BoardConfigError(`board.json: ${at}.owner tem que ser o nome da conta ou da organização no GitHub`);
+    // O dono é a origem dos PRs: duas entradas com o mesmo apagariam os PRs uma da outra no sync.
+    if (owners.has(owner.toLowerCase())) throw new BoardConfigError(`board.json: ${at}.owner repetido: "${owner}" (junte os repositórios numa entrada só)`);
+    owners.add(owner.toLowerCase());
+    if (!isObj(g.me)) throw new BoardConfigError(`board.json: ${at}.me tem que ser um objeto {login}`);
+    const login = str(g.me.login, `${at}.me.login`);
+    if (!Array.isArray(g.repos) || !g.repos.length) throw new BoardConfigError(`board.json: ${at}.repos tem que ser uma lista de nomes de repositório (ex.: ["loja-web"])`);
+    const repos: string[] = [];
+    g.repos.forEach((r, k) => {
+      const repo = str(r, `${at}.repos[${k}]`);
+      if (!GITHUB_REPO_RE.test(repo) || repo === '.' || repo === '..') throw new BoardConfigError(`board.json: ${at}.repos[${k}] tem que ser só o nome do repositório, sem o dono: "${repo}"`);
+      if (!repos.some((x) => x.toLowerCase() === repo.toLowerCase())) repos.push(repo);
+    });
+    const jira = optStr(g.jira, `${at}.jira`)?.toLowerCase() ?? null;
+    if (jira && !jiraNames.includes(jira)) throw new BoardConfigError(`board.json: ${at}.jira aponta para um site do Jira que não está em jira[]: "${jira}"`);
+    return { name, owner, me: { login }, repos, jira };
+  });
+}
+
+/** Os repositórios do GitHub configurados, como "dono/repo" (o que o `gh api` pode ler: cli.ts). */
+export const githubRepoPaths = (config: BoardConfig): string[] => config.github.flatMap((g) => g.repos.map((r) => `${g.owner}/${r}`));
+
 function parsePlugins(raw: unknown): BoardConfig['plugins'] {
   if (raw === undefined || raw === null) return {};
   if (!isObj(raw)) throw new BoardConfigError('board.json: plugins tem que ser um objeto {"<id>": {"enabled": true}}');
@@ -307,10 +363,12 @@ function parseExtraRepos(raw: unknown): string[] {
 export function parseBoardConfig(raw: unknown): BoardConfig {
   if (!isObj(raw)) throw new BoardConfigError('board.json tem que ser um objeto');
   const reposRoot = optStr(raw.reposRoot, 'reposRoot');
+  const jira = parseJira(raw.jira);
   return {
     azure: parseAzure(raw.azure),
     gitlab: parseGitlab(raw.gitlab),
-    jira: parseJira(raw.jira),
+    jira,
+    github: parseGithub(raw.github, jira.map((j) => j.name)),
     doneWindowDays: posInt(raw.doneWindowDays, 14, 'doneWindowDays', 3650),
     mergeRequestDays: posInt(raw.mergeRequestDays, 30, 'mergeRequestDays', 3650),
     reposRoot: reposRoot ? resolve(reposRoot) : null,

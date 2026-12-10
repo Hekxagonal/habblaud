@@ -2,7 +2,7 @@
 // texto rico do quadro, nunca por innerHTML), as etiquetas de status, os botões das ações de plugin e a linha de um
 // campo de plugin.
 import { tr } from '../../../shared/i18n';
-import type { MrReviewer } from '../../../shared/board';
+import type { MrReviewer, MrSource } from '../../../shared/board';
 import type { PluginAction, PluginField } from '../../../shared/board-plugin';
 import { h } from '../ui/dom';
 import { VOTE_COLOR, mergeStatusInfo, reviewerText, voteKind, type MrEntry } from './mrs-model';
@@ -12,7 +12,7 @@ import { BOARD_ICONS } from './sprites';
 import type { BoardDeps } from './types';
 import { button, linkButton, pluginTag, tag } from './ui';
 
-export const MR_SOURCE_COLOR = { azure: 'blue', gitlab: 'orange' } as const;
+export const MR_SOURCE_COLOR = { azure: 'blue', gitlab: 'orange', github: 'gray' } as const satisfies Record<MrSource, string>;
 
 /** Um link para fora (outra aba), só com endereço http(s). */
 export function externalLink(text: string, href: string, cls = 'bd-mr-link'): HTMLAnchorElement {

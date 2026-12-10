@@ -8,7 +8,7 @@
 //  - `order`          = a posição dentro dos pendentes, menor primeiro. Os abertos do núcleo valem 0 e um pendente de
 //                       plugin sem `order` vale 1 (logo abaixo dos abertos).
 import { tr } from '../../../shared/i18n';
-import type { BoardColor, MergeRequestView, MrReviewer, MrRole, MrStatus, MrSyncState } from '../../../shared/board';
+import { MR_SOURCES, type BoardColor, type MergeRequestView, type MrReviewer, type MrRole, type MrSource, type MrStatus, type MrSyncState } from '../../../shared/board';
 import type { PluginMrStatus } from '../../../shared/board-plugin';
 import { normalizeSearch } from '../ui/format';
 import { sourceLabel } from './labels';
@@ -184,7 +184,7 @@ export interface MrFilterOptions {
   role: MrOption[];
 }
 
-const SOURCES = ['azure', 'gitlab'] as const;
+const SOURCES = MR_SOURCES;
 const ROLES: readonly MrRole[] = ['author', 'reviewer', 'assignee'];
 
 /** O meu papel no MR, como etiqueta. */
@@ -251,7 +251,7 @@ export interface MrGroup {
   key: string;
   title: string;
   /** A fonte do grupo, quando ele é de uma fonte só. */
-  source: 'azure' | 'gitlab' | null;
+  source: MrSource | null;
   /** A cor do contador (grupos por status). */
   color: BoardColor | null;
   entries: MrEntry[];
@@ -263,7 +263,7 @@ export interface MrGroup {
   sync: MrSyncState | null;
 }
 
-const sourceOfKey = (key: string): 'azure' | 'gitlab' => (key.startsWith('gitlab:') ? 'gitlab' : 'azure');
+const sourceOfKey = (key: string): MrSource => MR_SOURCES.find((s) => key.startsWith(`${s}:`)) ?? 'azure';
 
 function bucketTitle(bucket: MrBucket): string {
   switch (bucket) {
@@ -393,7 +393,8 @@ export interface MergeStatusInfo {
 }
 
 /**
- * O estado de merge que a fonte informa (`mergeStatus` do PR do Azure, `detailed_merge_status` do GitLab), com as
+ * O estado de merge que a fonte informa (`mergeStatus` do PR do Azure, `detailed_merge_status` do GitLab,
+ * `mergeable_state` do GitHub), com as
  * palavras da tela. É o que a lista sabe de pipeline, conflitos, aprovações e discussões em aberto. Valor
  * desconhecido passa como veio.
  */
@@ -403,6 +404,8 @@ export function mergeStatusInfo(status: string | null | undefined): MergeStatusI
   switch (status.replace(/[\s_-]/g, '').toLowerCase()) {
     case 'mergeable':
     case 'succeeded':
+    case 'clean':
+    case 'hashooks':
       return info(tr('pode mergear'), 'green', false);
     case 'notopen':
       return info(tr('não está aberto'), 'gray', false);
@@ -412,12 +415,18 @@ export function mergeStatusInfo(status: string | null | undefined): MergeStatusI
     case 'preparing':
     case 'approvalssyncing':
     case 'queued':
+    case 'unknown':
       return info(tr('conferindo o merge'), 'gray', false);
     case 'conflict':
     case 'conflicts':
+    case 'dirty':
       return info(tr('com conflitos'), 'red');
     case 'needrebase':
       return info(tr('precisa de rebase'), 'orange');
+    case 'behind':
+      return info(tr('atrás do destino'), 'orange');
+    case 'unstable':
+      return info(tr('checagens falhando ou rodando'), 'orange');
     case 'cimustpass':
       return info(tr('pipeline precisa passar'), 'orange');
     case 'cistillrunning':
@@ -429,8 +438,10 @@ export function mergeStatusInfo(status: string | null | undefined): MergeStatusI
     case 'requestedchanges':
       return info(tr('mudanças pedidas'), 'orange');
     case 'draftstatus':
+    case 'draft':
       return info(tr('rascunho'), 'gray', false);
     case 'blockedstatus':
+    case 'blocked':
     case 'mergerequestblocked':
       return info(tr('bloqueado'), 'red');
     case 'externalstatuschecks':
@@ -454,11 +465,11 @@ export function failedSyncs(syncs: readonly MrSyncState[]): { origin: string; la
     .map((s) => ({ origin: s.origin, label: originLabel(s.origin), error: s.last.error ?? '' }));
 }
 
-/** "azure:acme" -> "Azure · acme". */
+/** "azure:acme" -> "Azure · acme"; "github:acme" -> "GitHub · acme". */
 export function originLabel(origin: string): string {
   const i = origin.indexOf(':');
   if (i < 0) return origin;
   const source = origin.slice(0, i);
   const name = origin.slice(i + 1);
-  return source === 'azure' || source === 'gitlab' ? `${sourceLabel(source)} · ${name}` : origin;
+  return MR_SOURCES.includes(source as MrSource) ? `${sourceLabel(source as MrSource)} · ${name}` : origin;
 }

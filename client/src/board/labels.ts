@@ -1,11 +1,13 @@
 // Fork (Board): rótulos e pequenas regras do quadro (puro: sem DOM, testado em labels.test.ts). Os textos passam por
 // tr() aqui, com a chave escrita por extenso, para o `npm run i18n:check` enxergar cada um.
 import { tr } from '../../../shared/i18n';
-import type { BoardColor, BoardSource, CardAnalysis, ClaudeStatus, RepoFolderSource, Role, SourceStatus } from '../../../shared/board';
+import type { BoardColor, BoardSource, CardAnalysis, ClaudeStatus, MrSource, RepoFolderSource, Role, SourceStatus } from '../../../shared/board';
 
-/** Nome da fonte ("Azure", "GitLab", "Jira", "Local"). */
-export function sourceLabel(source: BoardSource): string {
+/** Nome da fonte ("Azure", "GitLab", "Jira", "Local"; nos MRs/PRs, também "GitHub"). */
+export function sourceLabel(source: BoardSource | MrSource): string {
   switch (source) {
+    case 'github':
+      return 'GitHub';
     case 'azure':
       return 'Azure';
     case 'gitlab':

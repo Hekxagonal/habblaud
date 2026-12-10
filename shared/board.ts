@@ -307,10 +307,14 @@ export interface MrLinkView extends MrLink {
   stored: boolean;
 }
 
+/** De onde vem um MR/PR. */
+export type MrSource = 'azure' | 'gitlab' | 'github';
+export const MR_SOURCES: readonly MrSource[] = ['azure', 'gitlab', 'github'];
+
 export interface MergeRequestView {
-  /** "azure:<org>:117523" | "gitlab:<host>:56050" */
+  /** "azure:<org>:117523" | "gitlab:<host>:56050" | "github:<dono>:2456" */
   id: string;
-  source: 'azure' | 'gitlab';
+  source: MrSource;
   origin: string;
   ref: string;
   title: string;

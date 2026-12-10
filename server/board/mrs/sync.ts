@@ -1,26 +1,27 @@
 // Fork (Board): o sync dos merge requests. Cada fonte/origem troca só as linhas dela, então uma que falha nunca apaga
-// a outra. Fica em `sync_runs` com a fonte "mr" e a origem "azure:<org>" / "gitlab:<host>".
+// a outra. Fica em `sync_runs` com a fonte "mr" e a origem "azure:<org>" / "gitlab:<host>" / "github:<dono>".
 //
 // O que depende de um time (ex.: acompanhar a entrega de um PR mergeado) não mora aqui: um plugin entra pelo
 // `afterSync('mrs')` do serviço de sync, por uma tarefa própria e pelo `extras` de listMergeRequests
 // (shared/board-plugin.ts `mrExtras`).
-import type { MergeRequestsResponse, MergeRequestView, MrSyncState } from '../../../shared/board';
+import type { MergeRequestsResponse, MergeRequestView, MrSource, MrSyncState } from '../../../shared/board';
 import type { BoardCtx } from '../ctx';
 import { bool, type BoardDb } from '../db';
 import { fetchAzureMrs, fetchAzurePr } from './azure';
+import { fetchGithubPr, fetchGithubPrs } from './github';
 import { fetchGitlabMr, fetchGitlabMrs } from './gitlab';
 import { errorMessage, insertMr, mapLimit, mrFromDb, upsertMr, type MergeRequestInsert, type MrDbRow } from './util';
 
 export const MR_SOURCE = 'mr';
 
 interface Job {
-  source: 'azure' | 'gitlab';
+  source: MrSource;
   origin: string;
   run: () => Promise<MergeRequestInsert[]>;
 }
 
 export interface MrSyncSummaryEntry {
-  source: 'azure' | 'gitlab';
+  source: MrSource;
   origin: string;
   ok: boolean;
   error: string | null;
@@ -65,6 +66,9 @@ function jobs(ctx: BoardCtx, signal: AbortSignal): Job[] {
   }
   for (const host of config.gitlab) {
     list.push({ source: 'gitlab', origin: host.host, run: () => fetchGitlabMrs(ctx, host, days, signal) });
+  }
+  for (const account of config.github) {
+    list.push({ source: 'github', origin: account.owner, run: () => fetchGithubPrs(ctx, account, days, signal) });
   }
   return list;
 }
@@ -172,6 +176,10 @@ async function doPendingMrSync(ctx: BoardCtx, signal: AbortSignal): Promise<Freq
       if (mr.source === 'azure') {
         // Só os PRs da organização configurada: o número de um PR de outra organização acharia outro PR nesta.
         if (config.azure && config.azure.orgName === mr.origin) row = await fetchAzurePr(ctx, config.azure, Number(mr.id.split(':').pop()), signal);
+      } else if (mr.source === 'github') {
+        // Só os repositórios que continuam na configuração: os outros o `gh api` nem pode ler.
+        const account = config.github.find((g) => g.owner === mr.origin);
+        if (account?.repos.includes(mr.repo)) row = await fetchGithubPr(ctx, account, mr.repo, Number(mr.ref.split('#').pop()), signal);
       } else {
         const host = config.gitlab.find((h) => h.host === mr.origin);
         if (host) row = await fetchGitlabMr(ctx, host, mr.project, Number(mr.ref.split('!').pop()), mr.repo, signal);
@@ -204,9 +212,9 @@ export function runPendingMrSync(ctx: BoardCtx, signal: AbortSignal): Promise<Fr
 export const isPendingMrSyncRunning = (ctx: BoardCtx): boolean => pending.has(ctx.db);
 
 /**
- * Relê só os MRs/PRs abertos (barato: `az repos pr show` / `glab api …/merge_requests/<iid>`, um por um), para a
- * tarefa periódica. Não roda junto com o sync completo dos MRs: quem agenda pula enquanto ele estiver em andamento
- * (ele já relê tudo isto). A falha de um MR vai para o log e não derruba os outros.
+ * Relê só os MRs/PRs abertos (barato: `az repos pr show` / `glab api …/merge_requests/<iid>` / `gh api …/pulls/<n>`,
+ * um por um), para a tarefa periódica. Não roda junto com o sync completo dos MRs: quem agenda pula enquanto ele
+ * estiver em andamento (ele já relê tudo isto). A falha de um MR vai para o log e não derruba os outros.
  */
 export async function refreshOpenMergeRequests(ctx: BoardCtx, signal: AbortSignal): Promise<void> {
   await runPendingMrSync(ctx, signal);

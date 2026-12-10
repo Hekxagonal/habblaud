@@ -12,7 +12,7 @@ import type { BoardSummary } from '../../shared/board';
 import { errMsg, log as serverLog } from '../log';
 import { boardSummaryParts } from './board';
 import { createBoardCli, type Exec } from './cli';
-import { createBoardConfigStore, type BoardConfig } from './config';
+import { createBoardConfigStore, githubRepoPaths, type BoardConfig } from './config';
 import type { BoardCtx } from './ctx';
 import { createSecretReader } from './env';
 import { loadSqlite, openBoardDb, type BoardDb } from './db';
@@ -112,7 +112,7 @@ export function createBoardService(deps: BoardServiceDeps): BoardService | undef
     db,
     config,
     configError: () => configStore.error(),
-    cli: createBoardCli({ gitlabHosts: () => config().gitlab.map((h) => h.host), exec: deps.exec }),
+    cli: createBoardCli({ gitlabHosts: () => config().gitlab.map((h) => h.host), githubRepos: () => githubRepoPaths(config()), exec: deps.exec }),
     dataDir: deps.dataDir,
     now,
     log: { info: (msg) => log.info(msg), warn: (msg) => log.warn(msg) },

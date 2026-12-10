@@ -1,6 +1,6 @@
 // Fork (Board): o que os arquivos de MRs/PRs dividem: o MR como fica na tabela `merge_requests` (leitura e gravação),
 // a conferência do JSON das CLIs e o `mapLimit`.
-import type { MergeRequestView, MrLink, MrReviewer, MrRole, MrStatus } from '../../../shared/board';
+import { MR_SOURCES, type MergeRequestView, type MrLink, type MrReviewer, type MrRole, type MrSource, type MrStatus } from '../../../shared/board';
 import { isObj } from '../ctx';
 import { bool, json, type BoardDb } from '../db';
 
@@ -39,7 +39,7 @@ export interface MrDbRow {
 export function mrFromDb(row: MrDbRow): MergeRequestRow {
   return {
     id: row.id,
-    source: row.source === 'gitlab' ? 'gitlab' : 'azure',
+    source: MR_SOURCES.includes(row.source as MrSource) ? (row.source as MrSource) : 'azure',
     origin: row.origin,
     ref: row.ref,
     title: row.title,

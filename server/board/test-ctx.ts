@@ -3,7 +3,7 @@
 // um comando que a de verdade recusaria.
 import type { PluginCliRule } from '../../shared/board-plugin';
 import { assertReadOnly, CliError, type BoardCli, type Cli } from './cli';
-import { parseBoardConfig, type BoardConfig } from './config';
+import { githubRepoPaths, parseBoardConfig, type BoardConfig } from './config';
 import type { BoardCtx } from './ctx';
 import { openBoardDb } from './db';
 
@@ -42,7 +42,7 @@ export function createTestCtx(opts: TestCtxOptions = {}): TestCtx {
 
   const makeCli = (rules: PluginCliRule[]): BoardCli => {
     const run = async (cli: Cli, args: string[]): Promise<string> => {
-      assertReadOnly(cli, args, { gitlabHosts: config.gitlab.map((h) => h.host), rules });
+      assertReadOnly(cli, args, { gitlabHosts: config.gitlab.map((h) => h.host), githubRepos: githubRepoPaths(config), rules });
       calls.push({ cli, args });
       if (!opts.cli) throw new CliError(`${cli} sem resposta no teste: ${args.join(' ')}`, cli, args);
       return opts.cli(cli, args);

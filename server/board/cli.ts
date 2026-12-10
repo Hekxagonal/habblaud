@@ -1,4 +1,4 @@
-// Fork (Board): quem chama as CLIs `az`, `glab` e `git`. As credenciais delas nesta máquina podem escrever; o quadro
+// Fork (Board): quem chama as CLIs `az`, `glab`, `gh` e `git`. As credenciais delas nesta máquina podem escrever; o quadro
 // nunca deve. Por isso todo comando passa por `assertReadOnly` antes de rodar, e o que não está na lista é recusado.
 // Os plugins declaram os comandos a mais de que precisam (shared/board-plugin.ts `PluginCliRule`), que também só leem.
 import { spawn } from 'node:child_process';
@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { PluginCliRule } from '../../shared/board-plugin';
 
-export type Cli = 'az' | 'glab' | 'git';
+export type Cli = 'az' | 'glab' | 'gh' | 'git';
 
 export class CliError extends Error {
   constructor(
@@ -46,9 +46,14 @@ function flag(args: string[], name: string): string | undefined {
 
 const startsWith = (args: string[], prefix: string[]) => prefix.every((part, i) => args[i] === part);
 
+/** O que o `gh api` pode ler de um repositório configurado: os PRs, os comentários deles e os commits (o CI). */
+const GH_ENDPOINT = /^repos\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/(?:pulls|issues|commits)(?:[/?]|$)/;
+
 export interface ReadOnlyScope {
   /** Hosts do GitLab aceitos no --hostname (os do board.json e os que os plugins declararam). */
   gitlabHosts: string[];
+  /** Repositórios do GitHub que o `gh api` pode ler ("dono/repo", os do board.json). */
+  githubRepos?: string[];
   /** Regras a mais (de um plugin). */
   rules?: PluginCliRule[];
 }
@@ -93,6 +98,23 @@ export function assertReadOnly(cli: Cli, args: string[], scope: ReadOnlyScope): 
       for (const arg of args) {
         if (GLAB_WRITE_FLAGS.some((f) => arg === f || arg.startsWith(`${f}=`))) deny(`flag de escrita ${arg}`);
       }
+      return;
+    }
+
+    case 'gh': {
+      // Só `gh api <caminho>`, sem flag nenhuma: sem campo nem corpo o `gh api` faz GET, e sem --hostname fala com o
+      // github.com.
+      if (args[0] !== 'api') deny('só `gh api` é permitido');
+      if (args.length !== 2) deny('só `gh api <caminho>`, sem flags');
+      const endpoint = args[1]!;
+      if (endpoint.startsWith('-')) deny('endpoint ausente');
+      if (/^https?:/i.test(endpoint)) deny('endpoint tem que ser um caminho da API, não um endereço');
+      if (endpoint.startsWith('graphql')) deny('graphql usa POST');
+      if (endpoint.split(/[/?]/).includes('..')) deny('caminho com ".."');
+      const m = GH_ENDPOINT.exec(endpoint);
+      if (!m) deny('só os pulls, issues e commits de um repositório');
+      const repos = new Set((scope.githubRepos ?? []).map((r) => r.toLowerCase()));
+      if (!repos.has(`${m![1]}/${m![2]}`.toLowerCase())) deny('repositório fora dos configurados');
       return;
     }
 
@@ -190,6 +212,9 @@ const CLI_ENV: Record<string, string> = {
   // O glab não pergunta nada nem pagina.
   // (Só o GLAB_NO_PROMPT: o NO_PROMPT antigo faz o glab novo abrir o stderr com um aviso de depreciação.)
   GLAB_NO_PROMPT: '1',
+  // O gh também não pergunta nada nem avisa de versão nova.
+  GH_PROMPT_DISABLED: '1',
+  GH_NO_UPDATE_NOTIFIER: '1',
   PAGER: '',
 };
 
@@ -215,6 +240,7 @@ export interface BoardCli {
 
 export interface BoardCliDeps {
   gitlabHosts: () => string[];
+  githubRepos?: () => string[];
   exec?: Exec;
   platform?: NodeJS.Platform;
   rules?: PluginCliRule[];
@@ -254,7 +280,7 @@ export function createBoardCli(deps: BoardCliDeps): BoardCli {
     return r.stdout.toString('utf8');
   };
 
-  const scope = (): ReadOnlyScope => ({ gitlabHosts: deps.gitlabHosts(), rules });
+  const scope = (): ReadOnlyScope => ({ gitlabHosts: deps.gitlabHosts(), githubRepos: deps.githubRepos?.() ?? [], rules });
 
   const run = async (cli: Cli, args: string[], opts: RunOptions = {}): Promise<string> => {
     assertReadOnly(cli, args, scope());
