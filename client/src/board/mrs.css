@@ -172,66 +172,17 @@
 
 /* ------------------------------------------------------------------ os detalhes de um MR (janela) */
 
+/* A janela usa o desenho do modal do card (modal.css `.bd-card-dialog` e `.bd-cm*`): a ardósia, a folha com a faixa
+   da fonte, as plaquinhas e as folhas pregadas. Aqui fica só o que é do MR. */
 .bd-mr-dialog {
   width: min(1180px, calc(100vw - 24px));
 }
 
-.bd-mr-detail__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-/* Tela larga: os dados e os cards ligados à esquerda; a descrição e os comentários à direita. */
-.bd-mr-detail {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
-  gap: 16px 24px;
-  align-items: start;
-}
-
-.bd-mr-detail__side,
-.bd-mr-detail__main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.bd-mr-detail__title {
-  margin-bottom: 6px;
-  font: 700 13px/1.3 var(--font-ui);
-  color: var(--ui-text);
-}
-
-.bd-mr-detail__empty {
-  font-size: 12.5px;
-  color: var(--ui-muted);
-}
-
-.bd-mr-dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 7px 12px;
+.bd-mr-sheet__title {
   margin: 0;
-  font-size: 12.5px;
-}
-
-.bd-mr-dl dt {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-muted);
-}
-
-.bd-mr-dl dd {
-  margin: 0;
-  min-width: 0;
+  font: 700 15px/1.35 var(--font-ui);
+  color: var(--ink, #232836);
   overflow-wrap: anywhere;
-}
-
-.bd-mr-dl .bd-mr__branches {
-  color: var(--ui-text);
 }
 
 .bd-mr-field {
@@ -250,7 +201,7 @@
 
 .bd-mr-field__muted {
   font-size: 11.5px;
-  color: var(--ui-faint);
+  color: var(--chalk-soft, var(--ui-faint));
 }
 
 /* Nome comprido de revisor quebra em vez de alargar a coluna. */
@@ -264,7 +215,7 @@
 .bd-mr-link {
   font: inherit;
   font-weight: 600;
-  color: var(--ui-accent);
+  color: #bfe0fb;
   text-align: left;
   text-decoration: underline;
   overflow-wrap: anywhere;
@@ -272,8 +223,7 @@
 
 .bd-mr-code {
   padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.3);
   font: 11.5px/1.5 var(--font-mono);
   overflow-wrap: anywhere;
 }
@@ -282,138 +232,100 @@
   font-variant-numeric: tabular-nums;
 }
 
-.bd-mr-links {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.bd-mr-links li {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--radius-sm);
-  background: var(--ui-bg-soft);
-}
-
-.bd-mr-links__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  font-size: 12.5px;
-}
-
-.bd-mr-links__ref {
-  font-weight: 600;
-}
-
-.bd-mr-links__title {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.bd-mr-links__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-/* O texto da fonte (descrição e comentários), já limpo pelo texto rico do quadro: os parágrafos, listas, código e
-   tabelas levam o estilo de `.bd-rich` (modal.css). */
+/* O texto da fonte (descrição e comentários), já limpo pelo texto rico do quadro: fica sobre o papel, na tinta
+   escura de `.bd-rich` (modal.css). */
 .bd-mr-text {
-  /* O texto rico foi pensado para o papel (tinta escura); aqui ele fica sobre o painel escuro da janela. */
-  --ink: var(--ui-text);
-  --ink-muted: var(--ui-muted);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.ui-root .bd-rich.bd-mr-text a {
-  color: var(--ui-accent);
-}
+/* ------------------------------------------------------------------ as ações de escrita, em destaque no topo */
 
-.ui-root .bd-rich.bd-mr-text a:hover {
-  color: var(--ui-text);
-}
-
-.bd-mr-text--box {
-  padding: 10px 12px;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--radius-sm);
-  background: rgba(0, 0, 0, 0.18);
-}
-
-.bd-mr-comments__head {
+.bd-mr-acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  margin-bottom: 8px;
+  gap: 10px 12px;
+  padding: 2px 4px 6px 0;
 }
 
-.bd-mr-comments__head .bd-mr-detail__title {
-  margin-bottom: 0;
+.bd-mr-acts[hidden] {
+  display: none;
 }
 
-.bd-mr-comments__head .bd-mr-time {
-  font-size: 11.5px;
-  color: var(--ui-faint);
+/* Um botão grande de pixel: contorno escuro, a borda de baixo mais escura e a sombra em degrau, como as folhas. */
+.ui-root .bd-mr-act {
+  --act: #d2a467;
+  --act-ink: #2c1d0e;
+  min-height: 36px;
+  padding: 0 18px 3px;
+  border: 2px solid var(--bd-outline, #2b3245);
+  background: var(--act);
+  color: var(--act-ink);
+  font: 600 17px/1 var(--font-px);
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 -4px 0 rgba(0, 0, 0, 0.24),
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    4px 4px 0 rgba(0, 0, 0, 0.38);
+  image-rendering: pixelated;
+  cursor: pointer;
 }
 
-.bd-mr-comments__spacer {
-  flex: 1;
+/* Rótulo com dígito (ou "C" maiúsculo) não cabe na fonte de pixels: vai na fonte comum. */
+.ui-root .bd-mr-act.is-plain {
+  font: 700 13.5px/1 var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
-.bd-mr-banner {
-  margin: 0 0 8px;
-  overflow-wrap: anywhere;
+.ui-root .bd-mr-act--merge {
+  --act: #58b368;
+  --act-ink: #0f2a15;
+  min-width: 150px;
 }
 
-.bd-mr-comments {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.ui-root .bd-mr-act--reopen {
+  --act: #6fb6e8;
+  --act-ink: #0e2233;
 }
 
-.bd-mr-comment {
-  padding: 8px 10px;
-  border: 1px solid var(--ui-line);
-  border-left: 3px solid var(--ui-line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--ui-bg-soft);
+.ui-root .bd-mr-act--close {
+  --act: #d9605a;
+  --act-ink: #2e0b09;
 }
 
-/* Thread de revisão ainda em aberto: a mesma cor da etiqueta "em aberto". */
-.bd-mr-comment.is-open {
-  border-left-color: #ffb27a;
+.ui-root .bd-mr-act:hover:not(:disabled) {
+  filter: brightness(1.1);
 }
 
-.bd-mr-comment__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px 8px;
-  margin-bottom: 5px;
+/* Apertado: o botão desce até a sombra. */
+.ui-root .bd-mr-act:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 0, 0, 0.24),
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    2px 2px 0 rgba(0, 0, 0, 0.38);
+}
+
+.ui-root .bd-mr-act:focus-visible {
+  outline: 2px solid var(--chalk, #e3e9df);
+  outline-offset: 3px;
+}
+
+.ui-root .bd-mr-act:disabled {
+  filter: saturate(0.25) brightness(0.8);
+  cursor: default;
+}
+
+.bd-mr-acts__note {
+  flex: 1 1 220px;
+  min-width: 0;
   font-size: 12px;
-}
-
-.bd-mr-comment__author {
-  font-weight: 700;
-}
-
-.bd-mr-comment__meta .bd-mr-time {
-  font-size: 11.5px;
-  color: var(--ui-faint);
+  color: #ffc98f;
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------------ telas estreitas */
@@ -446,8 +358,8 @@
     margin-left: 0;
   }
 
-  .bd-mr-detail {
-    grid-template-columns: minmax(0, 1fr);
+  .ui-root .bd-mr-act {
+    flex: 1 1 auto;
   }
 }
 

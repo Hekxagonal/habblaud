@@ -59,6 +59,9 @@ export const STRIPS: Readonly<Record<BoardSource, { bg: string; edge: string; in
   local: { bg: '#566074', edge: '#3c4456', ink: '#ffffff' },
 };
 
+/** A faixa dos PRs do GitHub (o GitHub só aparece nos merge requests, não é fonte de cards). */
+export const GITHUB_STRIP = { bg: '#30363d', edge: '#161b22', ink: '#ffffff' } as const;
+
 /** O quadro de ardósia (o mesmo verde dos quadros das salas, um pouco mais fechado) e a moldura de madeira. */
 export const SLATE = '#2b443c';
 export const CHALK = '#e3e9df';
@@ -99,6 +102,7 @@ export function paletteCss(): string {
   for (const c of BOARD_COLORS) out.push(rule(`.bd-paper .bd-tag--${c}`, TONES_PAPER[c]));
   for (const [kind, p] of Object.entries(PAPERS)) out.push(`.bd-paper--${kind}{--paper:${p.base};--ink:${p.ink};--ink-muted:${p.muted}}`);
   for (const [source, s] of Object.entries(STRIPS)) out.push(`.bd-src--${source}{--strip:${s.bg};--strip-edge:${s.edge};--strip-ink:${s.ink}}`);
+  out.push(`.bd-src--github{--strip:${GITHUB_STRIP.bg};--strip-edge:${GITHUB_STRIP.edge};--strip-ink:${GITHUB_STRIP.ink}}`);
   out.push(`.bd-screen,.bd-office{--bd-outline:${OUTLINE};--bd-slate:${SLATE};--bd-chalk:${CHALK};--bd-plate-ink:${PLATE_INK};--bd-warn:${WARN}}`);
   return out.join('\n');
 }

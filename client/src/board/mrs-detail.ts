@@ -1,30 +1,41 @@
-// Fork (Board): os detalhes de um MR/PR (?mr=<id>): uma janela com os dados (status, projeto, branches, pessoas,
-// revisores, merge, datas e os campos dos plugins), os cards ligados, a descrição e os comentários lidos na fonte
-// (GET /api/board/merge-requests/:id/comments; "Atualizar" relê com ?refresh=1). No rodapé, as ações dos plugins e o
-// link para a fonte.
+// Fork (Board): os detalhes de um MR/PR (?mr=<id>), no mesmo desenho da janela do card (board/modal.ts e modal.css):
+// um pedaço da ardósia visto de perto, com o MR no topo como uma folha de papel com a faixa da fonte, os títulos das
+// seções em plaquinhas de madeira, a descrição e os comentários em folhas pregadas e os dados em giz. À esquerda, a
+// descrição e os comentários lidos na fonte (GET /api/board/merge-requests/:id/comments; "Atualizar" relê com
+// ?refresh=1); à direita, os dados e os cards ligados. No rodapé, as ações dos plugins.
 //
 // Num PR do GitHub de um repositório da lista de escrita (`mr.writable`), na página do próprio computador, a janela
-// também escreve: um campo para comentar, e no rodapé editar, fechar ou reabrir e mergear (com confirmação).
+// também escreve: logo abaixo da folha, os botões Mergear, Editar e Fechar/Reabrir (os dois que não têm volta fácil
+// pedem confirmação); no fim dos comentários, o campo para comentar.
 //
 // A descrição e os comentários vêm da fonte e não são confiáveis: passam pelo texto rico do quadro (board/richtext.ts
 // e board/sanitize.ts, os mesmos do modal do card). Nada entra por innerHTML.
 import { tr } from '../../../shared/i18n';
 import type { MergeRequestView, MrEditRequest, MrLinkView, MrWriteResponse, SourceComment } from '../../../shared/board';
 import { h, setText } from '../ui/dom';
-import { sourceLabel } from './labels';
+import { pixelFontSafe, sourceLabel } from './labels';
+import './modal.css';
 import { mrRoleLabel, type MrEntry } from './mrs-model';
 import type { MrCommentsState, MrsStore } from './mrs-store';
 import { isOpenThread, safeHttpUrl } from './mrs-text';
-import { MR_SOURCE_COLOR, actionControl, externalLink, mergeTag, pluginFieldValue, reviewerTag, sourceTextBlock, statusTags } from './mrs-ui';
+import { actionControl, externalLink, mergeTag, pluginFieldValue, reviewerTag, sourceTextBlock, statusTags } from './mrs-ui';
 import { BOARD_ICONS, sourceIcon } from './sprites';
 import type { BoardDeps } from './types';
-import { button, confirmDialog, dialog, field, linkButton, pluginTag, tag, textInput, whenText, type DialogHandle } from './ui';
+import { button, confirmDialog, dialog, field, pluginTag, tag, textInput, whenText, type DialogHandle } from './ui';
 
 /** O GitHub aceita 65536 caracteres; o servidor do quadro, até 60000. */
 const MAX_TEXT = 60_000;
 
 const textArea = (opts: { rows: number; label?: string; placeholder?: string }): HTMLTextAreaElement =>
   h('textarea', { class: 'bd-input bd-mr-write__text', attrs: { rows: opts.rows, maxlength: MAX_TEXT, 'aria-label': opts.label, placeholder: opts.placeholder, spellcheck: 'true' } }) as HTMLTextAreaElement;
+
+/** O título de uma seção, numa plaquinha de madeira (como no modal do card). */
+function plate(label: string, ...extra: (Node | null)[]): HTMLElement {
+  const safe = pixelFontSafe(label.toLowerCase());
+  return h('div', { class: 'bd-cm__head' }, h('h3', { class: `bd-plate bd-cm__plate${safe ? '' : ' is-plain'}`, text: label }), ...extra.filter((n): n is Node => !!n));
+}
+
+const chalk = (text: string, role?: 'status'): HTMLElement => h('p', { class: 'bd-cm__muted', text, ...(role ? { role } : {}) });
 
 /** Um texto de tempo ("há 2 h (02/12 14:30)") que é refeito a cada redesenho. */
 interface TimeRef {
@@ -34,22 +45,27 @@ interface TimeRef {
   format?: (when: string) => string;
 }
 
+type Busy = 'comment' | 'edit' | 'state' | 'merge';
+type SectionKey = 'sheet' | 'actions' | 'info' | 'links' | 'description' | 'comments' | 'footer' | 'notice';
+const NO_SIGS = (): Record<SectionKey, string> => ({ sheet: '', actions: '', info: '', links: '', description: '', comments: '', footer: '', notice: '' });
+
 export class MrDetail {
   readonly el: HTMLDialogElement;
   private readonly handle: DialogHandle;
-  private readonly head: HTMLElement;
+  private readonly sheet: HTMLElement;
+  private readonly actions: HTMLElement;
   private readonly info: HTMLElement;
   private readonly links: HTMLElement;
   private readonly description: HTMLElement;
   private readonly comments: HTMLElement;
   private readonly notice: HTMLElement;
-  private readonly layout: HTMLElement;
+  private readonly root: HTMLElement;
   private id: string | null = null;
-  private sigs = { head: '', info: '', links: '', description: '', comments: '', footer: '', notice: '' };
-  private times: { info: TimeRef[]; comments: TimeRef[] } = { info: [], comments: [] };
+  private sigs = NO_SIGS();
+  private times: { sheet: TimeRef[]; info: TimeRef[]; comments: TimeRef[] } = { sheet: [], info: [], comments: [] };
   /** O comentário que está sendo escrito (sobrevive aos redesenhos) e a escrita em andamento. */
   private draft = '';
-  private busy: 'comment' | 'edit' | 'state' | 'merge' | null = null;
+  private busy: Busy | null = null;
 
   /** `entryOf`: o MR com o status já decidido (núcleo ou plugin); undefined se não está na lista. */
   constructor(
@@ -60,7 +76,7 @@ export class MrDetail {
     this.handle = dialog({
       title: tr('Detalhes do merge request'),
       size: 'lg',
-      class: 'bd-mr-dialog',
+      class: 'bd-card-dialog bd-mr-dialog',
       onClose: () => {
         // Fechado pelo X, pelo Esc ou pelo clique fora: o endereço acompanha.
         const was = this.id;
@@ -70,15 +86,17 @@ export class MrDetail {
       },
     });
     this.el = this.handle.el;
-    this.head = h('div', { class: 'bd-mr-detail__head' });
-    this.info = h('section', { class: 'bd-mr-detail__info', attrs: { 'aria-label': tr('Dados do merge request') } });
-    this.links = h('section', { class: 'bd-mr-detail__links' });
-    this.description = h('section', { class: 'bd-mr-detail__description' });
-    this.comments = h('section', { class: 'bd-mr-detail__comments' });
-    this.notice = h('div', { class: 'bd-mr-detail__notice', hidden: true });
-    // Em tela larga: os dados e os cards ligados à esquerda; a descrição e os comentários à direita (mrs.css).
-    this.layout = h('div', { class: 'bd-mr-detail' }, h('div', { class: 'bd-mr-detail__side' }, this.info, this.links), h('div', { class: 'bd-mr-detail__main' }, this.description, this.comments));
-    this.handle.body.append(this.head, this.notice, this.layout);
+    this.sheet = h('header', { class: 'bd-cm__sheet bd-paper bd-paper--white' });
+    this.actions = h('div', { class: 'bd-mr-acts', hidden: true, role: 'group', attrs: { 'aria-label': tr('Ações no pull request') } });
+    this.info = h('section', { class: 'bd-cm__sec', attrs: { 'aria-label': tr('Dados do merge request') } });
+    this.links = h('section', { class: 'bd-cm__sec' });
+    this.description = h('section', { class: 'bd-cm__sec' });
+    this.comments = h('section', { class: 'bd-cm__sec' });
+    this.notice = h('div', { class: 'bd-cm bd-mr-detail__notice', hidden: true });
+    // Como no modal do card: o texto à esquerda, os dados à direita (uma coluna só em tela estreita).
+    const cols = h('div', { class: 'bd-cm__cols' }, h('div', { class: 'bd-cm__main' }, this.description, this.comments), h('aside', { class: 'bd-cm__side' }, this.info, this.links));
+    this.root = h('div', { class: 'bd-cm bd-mr-detail' }, this.sheet, this.actions, cols);
+    this.handle.body.append(this.notice, this.root);
   }
 
   /** O id do MR aberto, ou null. */
@@ -89,7 +107,7 @@ export class MrDetail {
   open(id: string): void {
     if (this.id !== id) this.draft = '';
     this.id = id;
-    this.sigs = { head: '', info: '', links: '', description: '', comments: '', footer: '', notice: '' };
+    this.sigs = NO_SIGS();
     this.handle.body.scrollTop = 0;
     this.render();
     this.handle.open();
@@ -118,18 +136,16 @@ export class MrDetail {
             : kind === 'error'
               ? tr('Não deu para ler os merge requests: {0}', [mrs.error ?? ''])
               : tr('Este merge request não está na lista: ele pode ter saído da janela dos últimos {0} dias, ou ainda não foi sincronizado.', [mrs.data?.days ?? 0]);
-        this.notice.replaceChildren(h('p', { class: 'bd-dialog__text', role: kind === 'loading' ? 'status' : 'alert', text }));
+        this.notice.replaceChildren(h('p', { class: 'bd-cm__muted', role: kind === 'loading' ? 'status' : 'alert', text }));
       });
       this.notice.hidden = false;
-      this.layout.hidden = true;
-      this.head.hidden = true;
+      this.root.hidden = true;
       this.handle.setTitle(tr('Detalhes do merge request'));
       this.setSection('footer', 'none', () => this.handle.footer.replaceChildren());
       return;
     }
     this.notice.hidden = true;
-    this.layout.hidden = false;
-    this.head.hidden = false;
+    this.root.hidden = false;
     this.sigs.notice = '';
 
     const { mr } = entry;
@@ -141,49 +157,108 @@ export class MrDetail {
     const fields = plugins.mrFields(mr);
     const actions = plugins.mrActions(mr);
     const base = JSON.stringify([mr, entry.label, entry.color, plugins.loadedRev]);
+    const canWrite = !!mr.writable && this.deps.canWrite();
 
-    this.setSection('head', JSON.stringify([base, tags]), () => this.buildHead(entry, tags));
+    this.setSection('sheet', JSON.stringify([base, tags]), () => this.buildSheet(entry, tags));
+    this.setSection('actions', JSON.stringify([base, canWrite, this.busy]), () => this.buildActions(mr, canWrite));
     this.setSection('info', JSON.stringify([base, fields]), () => this.buildInfo(entry, fields));
     this.setSection('links', JSON.stringify(mr.links), () => this.buildLinks(mr.links));
     this.setSection('description', mr.description ?? '', () => this.buildDescription(mr.description));
     const c = mrs.comments?.id === id ? mrs.comments : null;
-    const canWrite = !!mr.writable && this.deps.canWrite();
     this.setSection('comments', JSON.stringify([id, c, canWrite, this.busy]), () => this.buildComments(id, c, canWrite));
-    this.setSection('footer', JSON.stringify([base, canWrite, this.busy, actions.map((a) => [a.label, a.href ?? null, !!a.primary, !!a.run])]), () => this.buildFooter(entry, actions, canWrite));
+    this.setSection('footer', JSON.stringify([base, actions.map((a) => [a.label, a.href ?? null, !!a.primary, !!a.run])]), () => this.buildFooter(actions));
 
-    for (const t of [...this.times.info, ...this.times.comments]) {
+    for (const t of [...this.times.sheet, ...this.times.info, ...this.times.comments]) {
       const when = whenText(t.iso, now);
       setText(t.el, t.format ? t.format(when) : when);
     }
   }
 
   /** Refaz uma parte só quando o que ela mostra mudou, sem tirar o foco de quem está nela. */
-  private setSection(key: keyof MrDetail['sigs'], sig: string, build: () => void): void {
+  private setSection(key: SectionKey, sig: string, build: () => void): void {
     if (this.sigs[key] === sig) return;
     this.sigs[key] = sig;
-    const host = key === 'footer' ? this.handle.footer : key === 'notice' ? this.notice : this[key];
+    const host = key === 'footer' ? this.handle.footer : this[key];
     const focusKey = host.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focus : undefined;
     build();
     if (focusKey) host.querySelector<HTMLElement>(`[data-focus="${focusKey}"]`)?.focus({ preventScroll: true });
   }
 
-  // ---------------------------------------------------------------- partes
-
-  private buildHead(entry: MrEntry, tags: ReturnType<BoardDeps['plugins']['mrTags']>): void {
-    const { mr } = entry;
-    this.head.replaceChildren(
-      tag({ text: `${sourceLabel(mr.source)} · ${mr.repo}`, color: MR_SOURCE_COLOR[mr.source], icon: sourceIcon(mr.source) }),
-      ...statusTags(entry),
-      ...[mergeTag(entry)].filter((el): el is HTMLElement => !!el),
-      ...tags.map((t) => pluginTag(t)),
-    );
-  }
-
-  private time(iso: string | null, bucket: TimeRef[], format?: (when: string) => string): HTMLElement {
-    const el = h('span', { class: 'bd-mr-time' });
+  private time(iso: string | null, bucket: TimeRef[], format?: (when: string) => string, cls = 'bd-mr-time'): HTMLElement {
+    const el = h('span', { class: cls });
     bucket.push({ el, iso, format });
     return el;
   }
+
+  // ---------------------------------------------------------------- a folha do MR
+
+  private buildSheet(entry: MrEntry, tags: ReturnType<BoardDeps['plugins']['mrTags']>): void {
+    const { mr } = entry;
+    this.times.sheet = [];
+    const source = sourceLabel(mr.source);
+    this.sheet.className = `bd-cm__sheet bd-paper bd-paper--white bd-src--${mr.source}`;
+
+    const icon = h('span', { class: 'bd-cm__origin-icon', attrs: { 'aria-hidden': 'true' } });
+    icon.innerHTML = sourceIcon(mr.source);
+    // No GitHub o projeto já traz o dono ("acme/loja-web").
+    const origin = h('span', { class: 'bd-cm__origin' }, icon, h('span', { class: 'bd-cm__origin-text', text: `${source} · ${mr.source === 'github' ? mr.project : mr.repo}` }));
+    const url = safeHttpUrl(mr.url);
+    let open: HTMLElement | null = null;
+    if (url) {
+      const linkIcon = h('span', { attrs: { 'aria-hidden': 'true' } });
+      linkIcon.innerHTML = BOARD_ICONS.link;
+      open = h('a', { class: 'bd-cm__open', attrs: { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-focus': 'open-source' } }, linkIcon, h('span', { text: tr('Abrir no {0}', [source]) }));
+    }
+    const strip = h('div', { class: 'bd-card__strip bd-cm__strip' }, origin, open);
+
+    const line = h(
+      'div',
+      { class: 'bd-cm__line' },
+      h('span', { class: 'bd-card__ref', text: mr.ref }),
+      h('span', { class: 'bd-cm__type', text: tr('por {0}', [mr.author]) }),
+      this.time(mr.updatedAt, this.times.sheet, (when) => tr('Atualizado {0}', [when]), 'bd-cm__when'),
+    );
+    const title = h('p', { class: 'bd-mr-sheet__title', text: mr.title });
+    const status = h('div', { class: 'bd-card__row bd-cm__status' }, ...statusTags(entry), ...[mergeTag(entry)].filter((el): el is HTMLElement => !!el), ...tags.map((t) => pluginTag(t)));
+    const branches = h(
+      'span',
+      { class: 'bd-mr__branches', attrs: { 'aria-label': tr('Da branch {0} para {1}', [mr.sourceBranch, mr.targetBranch]) } },
+      h('span', { class: 'bd-mr__branch', text: mr.sourceBranch }),
+      h('span', { class: 'bd-mr__arrow', text: '→', attrs: { 'aria-hidden': 'true' } }),
+      h('span', { class: 'bd-mr__branch', text: mr.targetBranch }),
+    );
+    this.sheet.replaceChildren(strip, h('div', { class: 'bd-cm__sheet-body' }, line, title, status, branches));
+  }
+
+  // ---------------------------------------------------------------- as ações de escrita, em destaque
+
+  /** Um botão grande de pixel (mrs.css `.bd-mr-act`): `kind` dá a cor. */
+  private actButton(kind: 'merge' | 'edit' | 'close' | 'reopen', label: string, focus: string, onClick: () => void, opts: { disabled?: boolean; title?: string } = {}): HTMLButtonElement {
+    const safe = pixelFontSafe(label.toLowerCase());
+    const btn = h('button', { class: `bd-mr-act bd-mr-act--${kind}${safe ? '' : ' is-plain'}`, type: 'button', text: label, title: opts.title, attrs: { 'data-focus': focus }, on: { click: onClick } });
+    btn.disabled = this.busy !== null || !!opts.disabled;
+    return btn;
+  }
+
+  private buildActions(mr: MergeRequestView, canWrite: boolean): void {
+    const show = canWrite && mr.status !== 'merged';
+    this.actions.hidden = !show;
+    if (!show) return this.actions.replaceChildren();
+    const nodes: Node[] = [];
+    let note: string | null = null;
+    if (mr.status === 'open') {
+      note = this.mergeBlock(mr);
+      nodes.push(this.actButton('merge', this.busy === 'merge' ? tr('Mergeando…') : tr('Mergear'), 'write-merge', () => void this.merge(mr), { disabled: !!note, title: note ?? tr('Mergear em {0} (pede confirmação)', [mr.targetBranch]) }));
+    }
+    nodes.push(this.actButton('edit', tr('Editar'), 'write-edit', () => this.openEdit(mr), { title: tr('Mudar o título, a descrição ou a branch de destino no GitHub') }));
+    const closing = mr.status === 'open';
+    nodes.push(this.actButton(closing ? 'close' : 'reopen', this.busy === 'state' ? tr('Enviando…') : closing ? tr('Fechar o PR') : tr('Reabrir o PR'), 'write-state', () => void this.toggleState(mr)));
+    // Por que o merge está desligado, escrito ao lado (a dica do botão não aparece no toque).
+    if (note) nodes.push(h('span', { class: 'bd-mr-acts__note', text: note }));
+    this.actions.replaceChildren(...nodes);
+  }
+
+  // ---------------------------------------------------------------- os dados e os cards ligados
 
   private buildInfo(entry: MrEntry, fields: ReturnType<BoardDeps['plugins']['mrFields']>): void {
     const { mr } = entry;
@@ -196,10 +271,6 @@ export class MrDetail {
     // No GitHub o projeto já traz o dono ("acme/loja-web").
     rows.push([tr('Projeto'), mr.source === 'github' ? mr.project : `${mr.origin} / ${mr.project}`]);
     rows.push([tr('Repositório'), mr.repo]);
-    rows.push([
-      tr('Branches'),
-      h('span', { class: 'bd-mr__branches', attrs: { 'aria-label': tr('Da branch {0} para {1}', [mr.sourceBranch, mr.targetBranch]) } }, h('span', { class: 'bd-mr__branch', text: mr.sourceBranch }), h('span', { class: 'bd-mr__arrow', text: '→', attrs: { 'aria-hidden': 'true' } }), h('span', { class: 'bd-mr__branch', text: mr.targetBranch })),
-    ]);
     rows.push([tr('Autor'), mr.author]);
     rows.push([tr('Meu papel'), mr.roles.map(mrRoleLabel).join(', ') || '—']);
     rows.push([tr('Revisores'), mr.reviewers.length ? h('span', { class: 'bd-mr-field' }, ...mr.reviewers.map(reviewerTag)) : '—']);
@@ -211,45 +282,45 @@ export class MrDetail {
     if (mr.closedAt) rows.push([mr.status === 'merged' ? tr('Mergeado') : tr('Fechado'), this.time(mr.closedAt, this.times.info)]);
     rows.push([tr('Sincronizado'), this.time(mr.syncedAt, this.times.info)]);
 
-    const dl = h('dl', { class: 'bd-mr-dl' });
+    const dl = h('dl', { class: 'bd-cm-data' });
     for (const [label, value] of rows) dl.append(h('dt', { text: label }), typeof value === 'string' ? h('dd', { text: value }) : h('dd', {}, value));
-    this.info.replaceChildren(dl);
+    this.info.replaceChildren(plate(tr('Dados')), dl);
   }
 
   private buildLinks(links: readonly MrLinkView[]): void {
-    const title = h('h3', { class: 'bd-mr-detail__title', text: tr('Cards ligados ({0})', [links.length]) });
+    const head = plate(tr('Cards ligados'), h('span', { class: 'bd-cm__count', text: String(links.length) }));
     if (!links.length) {
-      this.links.replaceChildren(title, h('p', { class: 'bd-mr-detail__empty', text: tr('Nenhum card ligado a este MR') }));
+      this.links.replaceChildren(head, chalk(tr('Nenhum card ligado a este MR')));
       return;
     }
-    const list = h('ul', { class: 'bd-mr-links' });
+    const list = h('ul', { class: 'bd-cm-links' });
     for (const link of links) {
       const url = safeHttpUrl(link.url);
-      let ref: HTMLElement;
+      const text = `${link.ref} · ${link.title}`;
+      let main: HTMLElement;
       if (link.stored) {
-        ref = h('button', { class: 'bd-mr-link', type: 'button', text: link.ref, attrs: { 'data-focus': `link-${link.itemId}`, 'aria-haspopup': 'dialog', 'aria-label': tr('Abrir o card {0}: {1}', [link.ref, link.title]) }, on: { click: () => this.deps.openCard(link.itemId) } });
+        main = h('button', { class: 'bd-cm-link__open', type: 'button', text, attrs: { 'data-focus': `link-${link.itemId}`, 'aria-haspopup': 'dialog', 'aria-label': tr('Abrir o card {0}: {1}', [link.ref, link.title]) }, on: { click: () => this.deps.openCard(link.itemId) } });
       } else if (url) {
-        ref = externalLink(link.ref, url);
-        ref.dataset.focus = `link-${link.itemId}`;
-        ref.setAttribute('aria-label', tr('Abrir {0} na fonte (fora do quadro): {1}', [link.ref, link.title]));
+        main = externalLink(text, url, 'bd-cm-link__open');
+        main.dataset.focus = `link-${link.itemId}`;
+        main.setAttribute('aria-label', tr('Abrir {0} na fonte (fora do quadro): {1}', [link.ref, link.title]));
       } else {
-        ref = h('span', { class: 'bd-mr-links__ref', text: link.ref });
+        main = h('span', { class: 'bd-cm-link__open', text });
       }
-      const meta = h('span', { class: 'bd-mr-links__meta' });
-      if (link.type) meta.append(tag({ text: link.type, color: 'gray', class: 'bd-tag--xs' }));
-      if (link.state) meta.append(tag({ text: link.state.split('::').pop() ?? link.state, color: 'blue', class: 'bd-tag--xs' }));
-      if (!link.stored) meta.append(h('span', { class: 'bd-mr-field__muted', text: tr('fora do quadro') }));
-      list.append(h('li', {}, h('span', { class: 'bd-mr-links__line' }, ref, h('span', { class: 'bd-mr-links__title', text: link.title })), meta));
+      const row = h('div', { class: 'bd-cm-link' }, main);
+      if (link.type) row.append(tag({ text: link.type, color: 'gray', class: 'bd-tag--xs' }));
+      if (link.state) row.append(tag({ text: link.state.split('::').pop() ?? link.state, color: 'blue', class: 'bd-tag--xs' }));
+      if (!link.stored) row.append(h('span', { class: 'bd-cm-link__label', text: tr('fora do quadro') }));
+      list.append(h('li', {}, row));
     }
-    this.links.replaceChildren(title, list);
+    this.links.replaceChildren(head, list);
   }
+
+  // ---------------------------------------------------------------- a descrição e os comentários
 
   private buildDescription(description: string | null): void {
     const text = (description ?? '').trim();
-    this.description.replaceChildren(
-      h('h3', { class: 'bd-mr-detail__title', text: tr('Descrição') }),
-      text ? sourceTextBlock('markdown', text, 'bd-mr-text--box') : h('p', { class: 'bd-mr-detail__empty', text: tr('Sem descrição') }),
-    );
+    this.description.replaceChildren(plate(tr('Descrição')), text ? h('div', { class: 'bd-cm-paper bd-paper bd-paper--white' }, sourceTextBlock('markdown', text)) : chalk(tr('Sem descrição')));
   }
 
   private buildComments(id: string, c: MrCommentsState | null, canWrite: boolean): void {
@@ -257,33 +328,45 @@ export class MrDetail {
     const data = c?.data ?? null;
     const count = data?.comments.length ?? 0;
     const open = data?.comments.filter((x) => isOpenThread(x.status)).length ?? 0;
-    const title = h('h3', { class: 'bd-mr-detail__title', text: data ? tr('Comentários ({0})', [count]) : tr('Comentários') });
-    const head = h('div', { class: 'bd-mr-comments__head' }, title);
+    const head = plate(tr('Comentários'), data ? h('span', { class: 'bd-cm__count', text: String(count) }) : null);
     if (open > 0) head.append(tag({ text: open === 1 ? tr('1 em aberto') : tr('{0} em aberto', [open]), color: 'orange', hint: tr('Threads de revisão ainda não resolvidas') }));
     const parts: HTMLElement[] = [head];
 
     if (!c || (c.loading && !data)) {
-      parts.push(h('p', { class: 'bd-mr-detail__empty', role: 'status', text: tr('Lendo os comentários na fonte…') }));
+      parts.push(chalk(tr('Lendo os comentários na fonte…'), 'status'));
     } else if (!data) {
       const retry = button(tr('Tentar de novo'), () => void this.refresh(id), { small: true, icon: BOARD_ICONS.sync });
       retry.dataset.focus = 'comments-refresh';
-      parts.push(h('div', { class: 'bd-banner bd-mr-banner', role: 'alert' }, h('span', { text: tr('Não deu para ler os comentários: {0}', [c.error ?? '']) }), retry));
+      parts.push(this.warn(tr('Não deu para ler os comentários: {0}', [c.error ?? '']), retry));
     } else {
       const refresh = button(c.refreshing ? tr('Atualizando…') : tr('Atualizar'), () => void this.refresh(id), { small: true, icon: BOARD_ICONS.sync, title: tr('Ler os comentários de novo na fonte') });
       refresh.dataset.focus = 'comments-refresh';
       refresh.disabled = c.refreshing;
-      head.append(h('span', { class: 'bd-mr-comments__spacer' }), this.time(data.fetchedAt, this.times.comments, (when) => tr('Lido da fonte {0}', [when])), refresh);
+      head.append(h('span', { class: 'bd-cm__spacer' }), this.time(data.fetchedAt, this.times.comments, (when) => tr('Lido da fonte {0}', [when]), 'bd-cm__hint'), refresh);
       const problem = c.error ?? data.error;
-      if (problem) parts.push(h('div', { class: 'bd-banner bd-mr-banner', role: 'alert' }, h('span', { text: tr('A fonte não respondeu agora ({0}): esta é a última cópia.', [problem]) })));
-      if (!count) parts.push(h('p', { class: 'bd-mr-detail__empty', text: tr('Nenhum comentário') }));
+      if (problem) parts.push(this.warn(tr('A fonte não respondeu agora ({0}): esta é a última cópia.', [problem])));
+      if (!count) parts.push(chalk(tr('Nenhum comentário')));
       else {
-        const list = h('ol', { class: 'bd-mr-comments' });
+        const list = h('ol', { class: 'bd-cm-comments' });
         for (const comment of data.comments) list.append(h('li', {}, this.comment(comment)));
         parts.push(list);
       }
     }
     if (canWrite) parts.push(this.commentForm(id));
     this.comments.replaceChildren(...parts);
+  }
+
+  private warn(text: string, action?: HTMLElement): HTMLElement {
+    return h('div', { class: 'bd-cm-note', role: 'alert' }, h('p', { class: 'bd-cm-note__text', text }), action ? h('div', { class: 'bd-cm-note__actions' }, action) : null);
+  }
+
+  /** Um comentário numa folha pregada; a thread de revisão ainda em aberto vem na folha com a borda de aviso. */
+  private comment(c: SourceComment): HTMLElement {
+    const open = isOpenThread(c.status);
+    const head = h('header', { class: 'bd-cm-comment__head' }, h('span', { class: 'bd-cm-comment__author', text: c.author }), this.time(c.at, this.times.comments, undefined, 'bd-cm-comment__at'));
+    if (c.context) head.append(h('span', { class: 'bd-cm-comment__ctx', text: c.context, attrs: { 'aria-label': tr('No arquivo {0}', [c.context]) } }));
+    if (c.status) head.append(tag({ text: c.status, color: open ? 'orange' : 'green', class: 'bd-tag--xs' }));
+    return h('article', { class: `bd-cm-comment bd-paper bd-paper--yellow${open ? ' is-warn' : ''}` }, head, sourceTextBlock(c.format === 'html' ? 'html' : 'markdown', c.content));
   }
 
   /** O campo para comentar no PR (só com escrita). */
@@ -299,7 +382,7 @@ export class MrDetail {
     const submit = async () => {
       const body = this.draft.trim();
       if (!body || this.busy) return;
-      if (await this.write(id, 'comment', () => this.deps.api.mrComment(id, body), tr('Comentário publicado no GitHub'))) {
+      if (await this.write('comment', () => this.deps.api.mrComment(id, body), tr('Comentário publicado no GitHub'))) {
         this.draft = '';
         this.sigs.comments = '';
         this.render();
@@ -316,13 +399,15 @@ export class MrDetail {
         void submit();
       }
     });
-    return h('div', { class: 'bd-mr-write' }, input, h('div', { class: 'bd-mr-write__foot' }, h('span', { class: 'bd-mr-field__muted', text: tr('Vai para o GitHub com a sua conta. Ctrl+Enter envia.') }), send));
+    return h('div', { class: 'bd-mr-write' }, input, h('div', { class: 'bd-mr-write__foot' }, h('span', { class: 'bd-cm__hint', text: tr('Vai para o GitHub com a sua conta. Ctrl+Enter envia.') }), send));
   }
+
+  // ---------------------------------------------------------------- escrever no GitHub
 
   /**
    * Faz uma escrita: marca a janela como ocupada, põe o MR relido na lista e conta o resultado. Devolve se deu certo.
    */
-  private async write(id: string, kind: NonNullable<MrDetail['busy']>, call: () => Promise<MrWriteResponse>, done: string): Promise<boolean> {
+  private async write(kind: Busy, call: () => Promise<MrWriteResponse>, done: string): Promise<boolean> {
     if (this.busy) return false;
     this.busy = kind;
     this.render();
@@ -358,7 +443,7 @@ export class MrDetail {
       if (!Object.keys(patch).length) return d.close();
       if (!title.value.trim() || !target.value.trim()) return this.deps.toast('warn', tr('O título e a branch de destino não podem ficar vazios.'));
       save.disabled = true;
-      const ok = await this.write(mr.id, 'edit', () => this.deps.api.mrEdit(mr.id, patch), tr('{0} atualizado no GitHub', [mr.ref]));
+      const ok = await this.write('edit', () => this.deps.api.mrEdit(mr.id, patch), tr('{0} atualizado no GitHub', [mr.ref]));
       save.disabled = false;
       if (ok) d.close();
     };
@@ -378,7 +463,7 @@ export class MrDetail {
       danger: closing,
     });
     if (!ok) return;
-    await this.write(mr.id, 'state', () => this.deps.api.mrEdit(mr.id, { state: closing ? 'closed' : 'open' }), closing ? tr('{0} fechado no GitHub', [mr.ref]) : tr('{0} reaberto no GitHub', [mr.ref]));
+    await this.write('state', () => this.deps.api.mrEdit(mr.id, { state: closing ? 'closed' : 'open' }), closing ? tr('{0} fechado no GitHub', [mr.ref]) : tr('{0} reaberto no GitHub', [mr.ref]));
   }
 
   private async merge(mr: MergeRequestView): Promise<void> {
@@ -391,7 +476,7 @@ export class MrDetail {
       danger: true,
     });
     if (!ok) return;
-    await this.write(mr.id, 'merge', () => this.deps.api.mrMerge(mr.id, sha), tr('{0} mergeado em {1}', [mr.ref, mr.targetBranch]));
+    await this.write('merge', () => this.deps.api.mrMerge(mr.id, sha), tr('{0} mergeado em {1}', [mr.ref, mr.targetBranch]));
   }
 
   /** Por que o merge não está disponível agora (null: está). */
@@ -402,37 +487,12 @@ export class MrDetail {
     return null;
   }
 
-  private comment(c: SourceComment): HTMLElement {
-    const meta = h('header', { class: 'bd-mr-comment__meta' }, h('strong', { class: 'bd-mr-comment__author', text: c.author }), this.time(c.at, this.times.comments));
-    if (c.context) meta.append(h('code', { class: 'bd-mr-code', text: c.context, attrs: { 'aria-label': tr('No arquivo {0}', [c.context]) } }));
-    if (c.status) meta.append(tag({ text: c.status, color: isOpenThread(c.status) ? 'orange' : 'green', class: 'bd-tag--xs' }));
-    return h('article', { class: `bd-mr-comment${isOpenThread(c.status) ? ' is-open' : ''}` }, meta, sourceTextBlock(c.format === 'html' ? 'html' : 'markdown', c.content));
-  }
+  // ---------------------------------------------------------------- rodapé e releitura
 
-  private buildFooter(entry: MrEntry, actions: ReturnType<BoardDeps['plugins']['mrActions']>, canWrite: boolean): void {
-    const { mr } = entry;
+  /** O rodapé: só as ações dos plugins (o link para a fonte está na faixa da folha). */
+  private buildFooter(actions: ReturnType<BoardDeps['plugins']['mrActions']>): void {
     const controls = actions.map((a) => actionControl(this.deps, a)).filter((c): c is HTMLElement => !!c);
     controls.forEach((c, i) => (c.dataset.focus = `action-${i}`));
-    if (canWrite && mr.status !== 'merged') {
-      const busy = this.busy !== null;
-      const add = (key: string, btn: HTMLButtonElement, disabled = false) => {
-        btn.dataset.focus = key;
-        btn.disabled = busy || disabled;
-        controls.push(btn);
-      };
-      add('write-edit', button(tr('Editar'), () => this.openEdit(mr), { title: tr('Mudar o título, a descrição ou a branch de destino no GitHub') }));
-      add('write-state', button(this.busy === 'state' ? tr('Enviando…') : mr.status === 'open' ? tr('Fechar o PR') : tr('Reabrir o PR'), () => void this.toggleState(mr)));
-      if (mr.status === 'open') {
-        const block = this.mergeBlock(mr);
-        add('write-merge', button(this.busy === 'merge' ? tr('Mergeando…') : tr('Mergear'), () => void this.merge(mr), { title: block ?? tr('Mergear em {0} (pede confirmação)', [mr.targetBranch]) }), !!block);
-      }
-    }
-    const url = safeHttpUrl(mr.url);
-    if (url) {
-      const open = linkButton(tr('Abrir no {0}', [sourceLabel(mr.source)]), url, { icon: BOARD_ICONS.link, primary: !actions.some((a) => a.primary) });
-      open.dataset.focus = 'open-source';
-      controls.push(open);
-    }
     this.handle.footer.replaceChildren(...controls);
   }
 
