@@ -51,6 +51,8 @@ interface Setup {
   writable?: string[];
   /** O que a leitura das execuções do workflow da versão devolve (ou lança). Sem isto, nenhuma execução. */
   versionRuns?: () => unknown;
+  /** Os PRs fechados há pouco, para a conferência do merge (o sync dos testes continua vendo nenhum). */
+  closed?: () => unknown[];
 }
 
 async function setup(s: Setup): Promise<TestCtx> {
@@ -59,6 +61,7 @@ async function setup(s: Setup): Promise<TestCtx> {
     if (args[1] === '--method') return s.onWrite?.(args[2]!, args[3]!) ?? {};
     const endpoint = args[1]!;
     if (/\/pulls\?state=open/.test(endpoint)) return endpoint.includes('loja-web') && s.pr.state === 'open' ? [s.pr] : [];
+    if (/\/pulls\?state=closed&sort=updated&direction=desc&per_page=10$/.test(endpoint)) return s.closed?.() ?? [];
     if (/\/pulls\?state=closed/.test(endpoint)) return [];
     if (endpoint === 'repos/acme/loja-web/pulls/12') return s.pr;
     if (endpoint.includes('/actions/workflows/versao.yml/runs')) return s.versionRuns?.() ?? { total_count: 0, workflow_runs: [] };
@@ -285,6 +288,24 @@ describe('mergeMr', () => {
     expect(await mergeCheck(ctx, 'loja-web#12')).toEqual({ blocked: null });
     await mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true });
     expect(writes(ctx)).toHaveLength(1);
+  });
+
+  it('um PR acabou de ser mergeado e a execução do job ainda não apareceu: bloqueia até ela aparecer e terminar', async () => {
+    const at = (secondsAgo: number) => new Date(NOW.getTime() - secondsAgo * 1000).toISOString();
+    let runs: unknown[] = [{ name: 'Versão', status: 'completed', created_at: at(3600) }];
+    const pr = githubPr();
+    const ctx = await setup({ pr, versionRuns: () => ({ workflow_runs: runs }), closed: () => [{ number: 11, merged_at: at(5) }, { number: 9, merged_at: null }] });
+    expect((await mergeCheck(ctx, 'loja-web#12')).blocked).toMatch(/PR #11 acabou de ser mergeado em acme\/loja-web/);
+    await refused(mergeMr(ctx, 'loja-web#12', { sha: SHA, confirm: true }), 409, /acabou de ser mergeado/);
+    // A execução do merge apareceu e terminou.
+    runs = [{ name: 'Versão', status: 'completed', created_at: at(2) }, ...runs];
+    expect(await mergeCheck(ctx, 'loja-web#12')).toEqual({ blocked: null });
+  });
+
+  it('merge antigo sem execução nova (PR para uma branch que o workflow não cobre) não segura o merge para sempre', async () => {
+    const at = (secondsAgo: number) => new Date(NOW.getTime() - secondsAgo * 1000).toISOString();
+    const ctx = await setup({ pr: githubPr(), versionRuns: () => ({ workflow_runs: [{ name: 'Versão', status: 'completed', created_at: at(3600) }] }), closed: () => [{ number: 11, merged_at: at(120) }] });
+    expect(await mergeCheck(ctx, 'loja-web#12')).toEqual({ blocked: null });
   });
 
   it('repositório sem o workflow da versão não bloqueia; se não der para conferir, bloqueia', async () => {

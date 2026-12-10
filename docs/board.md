@@ -167,7 +167,9 @@ Repositórios com escrita**. Vale para repositórios seus; os MRs do Azure DevOp
 - **O merge espera o job da versão:** se o repositório tem o workflow `versao.yml` (o que grava o número da versão
   depois de cada merge) e há uma execução dele que ainda não terminou, em qualquer branch, o merge é recusado (409)
   até ela terminar. A tela pergunta por `GET /api/board/merge-requests/:id/merge-check` e deixa o botão desligado,
-  com o motivo ao lado. Repositório sem esse workflow não bloqueia; se não der para conferir, bloqueia.
+  com o motivo ao lado. Um PR mergeado há menos de 90 s que ainda não
+  tem a execução dele também bloqueia (o GitHub leva alguns segundos para criá-la). Repositório sem esse workflow
+  não bloqueia; se não der para conferir, bloqueia.
 - **Depois de escrever**, o PR é relido do GitHub e a cópia dos comentários é descartada. A resposta
   (`MrWriteResponse`) traz o MR atualizado. Uma recusa do GitHub volta como 502 com o motivo.
 - **Registro:** cada pedido, aceito ou recusado pelo GitHub, fica em `mr_writes` (`GET /api/board/mr-writes`), com a

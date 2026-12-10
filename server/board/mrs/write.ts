@@ -203,6 +203,8 @@ export async function reviewMr(ctx: BoardCtx, idOrRef: string, raw: unknown): Pr
  * merge feito enquanto ele roda sai sem esse commit, ou briga com ele pela linha da versão.
  */
 export const VERSION_WORKFLOW = 'versao.yml';
+/** O GitHub leva alguns segundos para criar a execução depois de um merge: nesse tempo, o merge recente já bloqueia. */
+const VERSION_RUN_GRACE_MS = 90_000;
 
 /**
  * Por que o merge tem que esperar (null: pode ir): o repositório tem o workflow da versão e há uma execução dele que
@@ -218,11 +220,29 @@ async function versionJobBlock(ctx: BoardCtx, t: Target): Promise<string | null>
   }
   const runs = isObj(res) && Array.isArray(res.workflow_runs) ? res.workflow_runs.filter(isObj) : [];
   const active = runs.filter((r) => typeof r.status === 'string' && r.status !== 'completed');
-  if (!active.length) return null;
-  const first = active[0]!;
-  const name = asStrOrNull(first.name) ?? 'Versão';
-  const what = asStrOrNull(first.display_title);
-  return `o job "${name}" ainda está rodando em ${t.mr.project}${what ? ` (${what})` : ''}: o merge fica bloqueado até ele terminar`;
+  if (active.length) {
+    const first = active[0]!;
+    const name = asStrOrNull(first.name) ?? 'Versão';
+    const what = asStrOrNull(first.display_title);
+    return `o job "${name}" ainda está rodando em ${t.mr.project}${what ? ` (${what})` : ''}: o merge fica bloqueado até ele terminar`;
+  }
+  // Repositório que nunca rodou o workflow (a resposta não trouxe execuções): não há o que esperar.
+  if (!runs.length) return null;
+  // Um PR mergeado há instantes, ainda sem a execução dele: o job vai começar.
+  let closed: unknown;
+  try {
+    closed = await ctx.cli.json('gh', ['api', `${t.base}/pulls?state=closed&sort=updated&direction=desc&per_page=10`], { timeoutMs: 20_000 });
+  } catch (err) {
+    return `não deu para conferir os merges recentes de ${t.mr.project}: ${err instanceof CliError ? firstErrorLine(err.stderr) || err.message : errorMessage(err)}`;
+  }
+  const now = ctx.now().getTime();
+  const newestRun = Math.max(...runs.map((r) => Date.parse(asStrOrNull(r.created_at) ?? '') || 0));
+  for (const pr of Array.isArray(closed) ? closed.filter(isObj) : []) {
+    const merged = Date.parse(asStrOrNull(pr.merged_at) ?? '');
+    if (!merged || now - merged > VERSION_RUN_GRACE_MS || newestRun >= merged) continue;
+    return `o PR #${String(pr.number)} acabou de ser mergeado em ${t.mr.project} e o job da versão ainda vai começar: o merge fica bloqueado até ele terminar`;
+  }
+  return null;
 }
 
 /** GET /api/board/merge-requests/:id/merge-check: a tela pergunta antes de oferecer o merge. */
