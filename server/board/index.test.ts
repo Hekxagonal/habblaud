@@ -668,6 +668,7 @@ describe('/api/board no http/app.ts', () => {
     expect((await call('POST', '/api/board/sync', { body: {}, headers: { Origin: 'https://atacante.example' } })).status).toBe(403);
     expect((await call('PATCH', `/api/board/items/${id}`, { body: { pinned: true }, headers: { Origin: 'null' } })).status).toBe(403);
     expect(svc.ctx.db.get<{ n: number }>('SELECT count(*) AS n FROM item_local')!.n).toBe(0);
-    expect((await call('PATCH', `/api/board/items/${id}`, { body: { pinned: true }, headers: { Origin: 'http://localhost:4747' } })).status).toBe(200);
+    // A origem aceita é a do próprio Host (porta inclusive): outra porta do loopback só passa no modo dev.
+    expect((await call('PATCH', `/api/board/items/${id}`, { host: 'localhost:4747', body: { pinned: true }, headers: { Origin: 'http://localhost:4747' } })).status).toBe(200);
   });
 });

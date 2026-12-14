@@ -1,12 +1,14 @@
 // Simulação do escritório: concilia snapshots do servidor com os personagens e salas do mundo,
 // planeja comportamentos e executa as filas de passos a cada frame.
 import { partsKey } from '../../../../shared/appearance';
-import type { AgentInfo, OfficeSnapshot, Provider, RoomInfo } from '../../../../shared/types';
+import type { AgentInfo, AgentStatus, OfficeSnapshot, Provider, RoomInfo } from '../../../../shared/types';
 import type { ArtModule, Dir, RoomTheme } from '../../art/api';
 import type { WorldOptions } from '../api';
 import { COL_W, COMPACT_DELAY_MS, DISMANTLE_DELAY_MS, FOOT_DX, FOOT_DY, MISSING_DEBOUNCE_MS, RUN_SPEED, TILE, WALK_SPEED } from '../constants';
 import { assembleBuilding, type BuildingLayout } from '../layout/building';
 import { RECEPTION_ID } from '../layout/core';
+import { ENTRANCE_ROW } from '../layout/corridor';
+import { streetGeometry } from '../layout/exterior';
 import { columnsFor, inRect } from '../layout/geometry';
 import { layoutProjectRoom } from '../layout/room';
 import type { AreaLayout, SpotDef, SpotKind } from '../layout/types';
@@ -24,12 +26,14 @@ import {
   isLongIdle,
   modeFor,
   pickIdleActivity,
+  roomActivity,
   shouldRun,
   type IdleActivity,
   type Mode,
 } from './behavior';
 import { Character, dirOf, facing } from './character';
 import { Elevator } from './elevator';
+import { arrivesByCar, CAR_WAIT_MAX_MS, entrancePath, Street } from './street';
 import { RoomFxState } from './github';
 import { RoomState } from './room-state';
 import { countShells, latestShellDone, shellLabel, shellStage, shellWaitSince, spinDir, spinPhase, yawnPhase } from './shell';
@@ -61,6 +65,10 @@ export interface SimMode {
    * de quem está à toa há muito tempo, cronômetro do balão); mais o visitante e as luzes da visita.
    */
   visit?: boolean;
+  /** Trânsito e carros de quem chega. Padrão: desligado (testes e Visita; só o escritório liga). */
+  cars?: boolean;
+  /** Rua pronta (testes: `new Street(rngFixo, false)`). Padrão: uma nova. */
+  street?: Street;
 }
 
 /** Luzes da visita: 'away' (pausado) apaga tudo; 'discreet' acende as salas vazias; 'live' é o `Sim` de sempre. */
@@ -106,6 +114,13 @@ export class Sim {
   readonly rooms = new Map<string, RoomState>();
   readonly spots = new SpotRegistry();
   readonly elevators: Elevator[] = [];
+  readonly street: Street;
+  /** Porta de vidro da fachada oeste (fora de `elevators`: sem aviso sonoro). */
+  readonly entrance = new Elevator(-1, 'entrance');
+  /** Força o meio de chegada de um agente principal (depuração). */
+  readonly arrivalOverride = new Map<string, 'car' | 'elevator'>();
+  private readonly carWalk = new Map<string, { doorX: number; path: { x: number; y: number }[] }>();
+  private readonly carsOn: boolean;
   building: BuildingLayout;
   readonly finder: PathFinder;
   /** Incrementa quando o prédio muda (salas surgem/somem, largura). */
@@ -121,6 +136,10 @@ export class Sim {
   /** Depuração: agentes forçados a encerrar e salas forçadas a sumir do snapshot. */
   readonly forcedOffline = new Set<string>();
   readonly hiddenRooms = new Set<string>();
+  /** Agentes dispensados pelo usuário (ui/dismiss.ts; já com os subagentes deles): saem como quem encerra a sessão. */
+  private dismissed: ReadonlySet<string> = new Set();
+  /** Salas em que todo mundo foi dispensado: somem junto (do contrário fica uma sala acesa e vazia). */
+  private dismissedRooms = new Set<string>();
   /** Contas do snapshot (id -> cor/letra/ferramenta) para etiquetas: a do Codex ganha chip vazado e o selo. */
   accounts = new Map<string, { short: string; color: string; name: string; provider?: Provider }>();
   /** Depuração: salas/agentes extras mesclados a cada snapshot (sessões simuladas). */
@@ -159,11 +178,45 @@ export class Sim {
   ) {
     this.visit = !!mode.visit;
     this.iris = new IrisStage(art, this, options);
+    this.carsOn = !!mode.cars;
+    this.street = mode.street ?? new Street(Math.random, this.carsOn);
     this.social = new Social(this, storage);
     this.building = assembleBuilding(columnsFor([]), [], 0);
     this.finder = new PathFinder(this.building.grid);
     this.spots.setSpots(this.building.spots);
     for (const s of this.spots.ofKind('elevator')) this.elevators.push(new Elevator(this.elevators.length, s.id));
+  }
+
+  // =================================================================== dispensados
+
+  /** O personagem não deve aparecer: dispensado pelo usuário ou forçado pela depuração. */
+  private away(id: string): boolean {
+    return this.forcedOffline.has(id) || this.dismissed.has(id);
+  }
+
+  /**
+   * Agentes dispensados (ids já com os subagentes; ver ui/dismiss.ts). Quem entra sai do escritório pelo elevador e
+   * quem sai volta na próxima carga; a sala sem ninguém à vista some junto.
+   */
+  setDismissed(ids: readonly string[]): void {
+    const next = new Set(ids);
+    if (next.size === this.dismissed.size && [...next].every((id) => this.dismissed.has(id))) return;
+    this.dismissed = next;
+    // O snapshot atual, reaplicado: quem foi dispensado vai embora, quem voltou entra e as salas acompanham.
+    if (this.lastSnapshot) this.applySnapshot(this.lastSnapshot, this.now);
+  }
+
+  /** Salas cujos agentes estão todos dispensados (ninguém mais à vista nelas). */
+  private syncDismissedRooms(snap: OfficeSnapshot): void {
+    this.dismissedRooms = new Set();
+    if (!this.dismissed.size) return;
+    const empty = new Set<string>();
+    const busy = new Set<string>();
+    for (const a of snap.agents) {
+      if (this.dismissed.has(a.id)) empty.add(a.roomId);
+      else if (a.status !== 'offline' && a.status !== 'done') busy.add(a.roomId);
+    }
+    for (const id of empty) if (!busy.has(id)) this.dismissedRooms.add(id);
   }
 
   // =================================================================== snapshot
@@ -176,6 +229,7 @@ export class Sim {
     }
     this.lastSnapshot = input;
     this.now = now;
+    this.syncDismissedRooms(snap);
     const first = !this.initialized;
     this.initialized = true;
     // Fork (Board): o resumo do quadro de cards deste snapshot (a Visita mostra o prédio de outra pessoa: sem quadro)
@@ -186,14 +240,14 @@ export class Sim {
       for (const rs of this.rooms.values()) rs.layout = this.roomLayout(rs.id, rs.slot, rs.seed, rs.theme);
       this.relayout(true);
     }
-    this.accounts = new Map(snap.accounts.map((a) => [a.id, { short: a.short, color: a.color, name: a.name, ...(a.provider === 'codex' ? { provider: a.provider } : {}) }]));
+    this.accounts = new Map(snap.accounts.map((a) => [a.id, { short: a.short, color: a.color, name: a.name, ...(a.provider && a.provider !== 'claude' ? { provider: a.provider } : {}) }]));
 
     // ---- salas
     let layoutDirty = false;
     const listed = new Set<string>();
     // na ordem de chegada (slot do servidor): na carga inicial as salas ocupam as vagas 0, 1, 2... nessa ordem
     for (const r of [...snap.rooms].sort((a, b) => a.slot - b.slot)) {
-      if (this.hiddenRooms.has(r.id)) continue;
+      if (this.hiddenRooms.has(r.id) || this.dismissedRooms.has(r.id)) continue;
       listed.add(r.id);
       const rs = this.rooms.get(r.id);
       if (!rs) {
@@ -229,7 +283,7 @@ export class Sim {
         this.social.syncAgent(ch, a, now, true);
         continue;
       }
-      if (a.status === 'offline' || this.forcedOffline.has(a.id) || this.hiddenRooms.has(a.roomId)) continue;
+      if (a.status === 'offline' || this.away(a.id) || this.hiddenRooms.has(a.roomId) || this.dismissedRooms.has(a.roomId)) continue;
       // subagente que nunca vimos trabalhar e já terminou, ou cujo pai está indo embora: não entra
       if (a.status === 'done') continue;
       if (a.kind === 'sub' && a.parentId) {
@@ -337,7 +391,7 @@ export class Sim {
       this.reactShellDone(ch, !sd.error, now);
     }
     // shells mudam sem mudar o status (ex.: comando em primeiro plano começou/terminou)
-    if (prevStatus !== a.status || hadShells || !!a.shells?.length || ch.mode === 'shell' || this.forcedOffline.has(ch.id)) this.refreshMode(ch);
+    if (prevStatus !== a.status || hadShells || !!a.shells?.length || ch.mode === 'shell' || this.away(ch.id)) this.refreshMode(ch);
     this.refreshShell(ch, now);
   }
 
@@ -369,7 +423,7 @@ export class Sim {
     const parent = a.parentId ? this.chars.get(a.parentId) : undefined;
     const parentGone = !!parent && (parent.leaving || parent.gone);
     const missing = ch.missingSince !== null && this.now - ch.missingSince >= MISSING_DEBOUNCE_MS;
-    const offline = this.forcedOffline.has(ch.id);
+    const offline = this.away(ch.id);
     if (a.kind === 'sub' && a.status === 'done' && !ch.delivered && !offline && !parentGone) return 'deliver';
     const m = modeFor(offline ? 'offline' : a.status, { kind: a.kind, missing, parentGone, shells: a.shells, now: this.now });
     if (m === 'deliver' && ch.delivered) return 'leave';
@@ -453,7 +507,30 @@ export class Sim {
     ch.shellDoneAt = latestShellDone(a)?.at ?? 0;
     this.chars.set(a.id, ch);
     if (first) return ch;
+    const byCar = this.carsOn && a.kind === 'main' && (this.arrivalOverride.get(a.id) ?? (this.options().carArrivals !== false && arrivesByCar(a.id) ? 'car' : 'elevator')) === 'car';
+    if (byCar) {
+      const g = streetGeometry(this.building.cols);
+      this.street.call(a.id, now);
+      ch.placeAtTile(1, ENTRANCE_ROW);
+      ch.x = g.x0;
+      ch.y = g.lanes.find((l) => l.dir > 0)!.y;
+      ch.alpha = 0;
+      ch.inside = true;
+      ch.arriving = true;
+      ch.dir = 'up';
+      ch.queue.push({ t: 'car', phase: 0, i: 0 });
+      return ch;
+    }
     // chegada pelo elevador
+    const el = this.placeInElevator(ch, now);
+    // subagentes disparados juntos não saem do elevador no mesmo instante
+    if (a.kind === 'sub') ch.hiddenUntil += Math.floor(ch.rng() * 600);
+    ch.queue.push({ t: 'elevOut', elev: el.index, phase: 0 });
+    return ch;
+  }
+
+  /** Põe o personagem escondido dentro de um elevador, pronto para o passo `elevOut`. */
+  private placeInElevator(ch: Character, now: number): Elevator {
     const el = this.pickElevator(ch);
     const spot = this.spots.get(el.spotId)!;
     ch.placeAtTile(spot.tx, spot.ty);
@@ -464,10 +541,7 @@ export class Sim {
     ch.inside = true;
     ch.arriving = true;
     ch.hiddenUntil = el.reserveAppear(now);
-    // subagentes disparados juntos não saem do elevador no mesmo instante
-    if (a.kind === 'sub') ch.hiddenUntil += Math.floor(ch.rng() * 600);
-    ch.queue.push({ t: 'elevOut', elev: el.index, phase: 0 });
-    return ch;
+    return el;
   }
 
   /**
@@ -601,6 +675,8 @@ export class Sim {
   update(dt: number, now: number): void {
     this.now = now;
     for (const e of this.elevators) e.update(dt, now);
+    this.entrance.update(dt, now);
+    this.street.update(dt, now, this.building.cols, (id) => this.chars.has(id));
     this.updateRooms(now);
     this.social.update(now);
     if (this.roomFx.active.size) this.roomFx.update(this, now);
@@ -641,7 +717,15 @@ export class Sim {
 
   private updateRooms(now: number): void {
     let dirty = false;
+    const statuses = new Map<string, AgentStatus[]>();
+    for (const ch of this.chars.values()) {
+      if (ch.leaving || ch.gone) continue;
+      const list = statuses.get(ch.roomId);
+      if (list) list.push(ch.info.status);
+      else statuses.set(ch.roomId, [ch.info.status]);
+    }
     for (const room of this.rooms.values()) {
+      room.setActivity(roomActivity(statuses.get(room.id) ?? []), now);
       if (room.phase === 'building' && room.progress(now) >= 1) room.setPhase('ready', now);
       if (room.phase === 'dismantling' && room.progress(now) >= 1) {
         room.setPhase('gone', now);
@@ -900,6 +984,8 @@ export class Sim {
         if (ch.stepT >= s.maxMs) return true;
         return ch.stepT >= s.minMs && s.cond();
       }
+      case 'car':
+        return this.stepCar(ch, s, dt, now);
       case 'elevOut':
         return this.stepElevOut(ch, s, dt, now);
       case 'elevIn':
@@ -986,6 +1072,100 @@ export class Sim {
       return true;
     }
     if (moved) ch.setPose(s.run ? 'run' : 'walk', s.held ?? 'none');
+    return false;
+  }
+
+  /** Chegada de carro: espera o carro parar, desce atrás da carroceria, anda até a porta de vidro e entra. */
+  private stepCar(ch: Character, s: Extract<Step, { t: 'car' }>, dt: number, now: number): boolean {
+    const g = streetGeometry(this.building.cols);
+    if (s.phase === 0) {
+      const car = this.street.arrival(ch.id);
+      if (ch.mode === 'leave') {
+        this.street.cancel(ch.id, now);
+        ch.gone = true;
+        return true;
+      }
+      if (ch.stepT >= CAR_WAIT_MAX_MS && car?.phase !== 'stopped') {
+        this.street.cancel(ch.id, now);
+        const el = this.placeInElevator(ch, now);
+        // vira o passo atual (não a fila): um replan pendente limparia a fila e deixaria o agente invisível
+        ch.step = { t: 'elevOut', elev: el.index, phase: 0 };
+        ch.stepT = 0;
+        ch.stepStarted = false;
+        return false;
+      }
+      ch.setPose('stand');
+      if (car) {
+        ch.x = car.x;
+        ch.y = car.y + car.dy;
+      }
+      if (car?.phase === 'stopped') {
+        const doorX = car.x - car.dir * 4;
+        this.carWalk.set(ch.id, { doorX, path: entrancePath(doorX, g) });
+        ch.x = doorX;
+        ch.y = car.y + car.dy - 3;
+        ch.dir = 'up';
+        s.phase = 1;
+      }
+      return false;
+    }
+    const walk = this.carWalk.get(ch.id) ?? { doorX: g.stopX, path: entrancePath(g.stopX, g) };
+    this.carWalk.set(ch.id, walk);
+    let budget = WALK_SPEED * ch.speedK * dt;
+    let moved = false;
+    if (s.phase === 1) {
+      ch.inside = false;
+      ch.alpha = Math.min(1, ch.alpha + dt * 4);
+      const dy = g.curbY - ch.y;
+      ch.x = walk.doorX;
+      if (Math.abs(dy) <= budget) {
+        ch.y = g.curbY;
+        budget -= Math.abs(dy);
+        if (ch.alpha >= 1) {
+          this.street.release(ch.id, now);
+          s.i = 0;
+          s.phase = 2;
+        }
+      } else {
+        ch.y += Math.sign(dy) * budget;
+        budget = 0;
+        moved = true;
+      }
+      ch.setPose(moved ? 'walk' : 'stand');
+      if (s.phase === 1) return false;
+    }
+    const path = walk.path;
+    while (budget > 0.0001 && s.i < path.length) {
+      if (s.i === 3) {
+        this.entrance.request(ch.id);
+        if (this.entrance.door < 3) break;
+      }
+      const p = path[s.i];
+      const dx = p.x - ch.x;
+      const dy = p.y - ch.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.001) ch.dir = dirOf(dx, dy, ch.dir);
+      if (d <= budget) {
+        ch.x = p.x;
+        ch.y = p.y;
+        budget -= d;
+        s.i++;
+      } else {
+        ch.x += (dx / d) * budget;
+        ch.y += (dy / d) * budget;
+        budget = 0;
+      }
+      moved = true;
+    }
+    if (s.i >= path.length) {
+      this.entrance.release(ch.id, now);
+      this.carWalk.delete(ch.id);
+      ch.tx = 1;
+      ch.ty = ENTRANCE_ROW;
+      ch.setPose('stand');
+      return true;
+    }
+    ch.setPose(moved ? 'walk' : 'stand');
     return false;
   }
 
@@ -1929,6 +2109,7 @@ export class Sim {
     }
     this.updateRooms(now);
     for (const e of this.elevators) e.reset();
+    this.entrance.reset();
     this.machineUntil.clear();
     this.social.reset(now);
     for (const ch of [...this.chars.values()]) {
@@ -2037,6 +2218,13 @@ export class Sim {
         if (spot) ch.placeAtTile(spot.tx, spot.ty);
         break;
       }
+      case 'car':
+        if (s.phase === 0 && ch.mode === 'leave') ch.gone = true;
+        this.street.cancel(ch.id, now);
+        this.entrance.release(ch.id, now);
+        this.carWalk.delete(ch.id);
+        ch.placeAtTile(1, ENTRANCE_ROW);
+        break;
       case 'do':
         s.fn();
         break;

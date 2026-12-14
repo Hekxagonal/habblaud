@@ -6,6 +6,7 @@ import { h, iconButton, setAttr, setHidden, setText } from './dom';
 import { ICONS } from './icons';
 import { notificationState, type Notifier } from './notify';
 import type { UiPrefs } from './prefs';
+import { PushSettingsGroup } from './settings-push';
 import { SoundSettingsGroup } from './settings-sound';
 import type { SoundControl } from './sound';
 import { AboutGroup } from './version';
@@ -13,6 +14,13 @@ import type { WorldThemeLink } from './world/world-dialog';
 import { LOCALE_STORAGE_KEY, LOCALES, normalizeLocale, tr, type Locale } from '../../../shared/i18n';
 
 type LanguageChoice = 'auto' | Locale;
+
+function richHint(text: string, labels: string[]): (Node | string)[] {
+  return text.split(/(\{\d+\})/).map((part) => {
+    const match = /^\{(\d+)\}$/.exec(part);
+    return match ? h('strong', { text: labels[Number(match[1])] ?? part }) : part;
+  });
+}
 
 /** Idioma escolhido nas Configurações ("auto" = o do navegador). */
 function savedLanguage(): LanguageChoice {
@@ -89,8 +97,10 @@ export class SettingsPopover implements UiComponent {
   private liveliness: ReturnType<typeof segmented<UiPrefs['liveliness']>>;
   private daylight: ReturnType<typeof segmented<UiPrefs['daylight']>>;
   private theme: ReturnType<typeof segmented<UiPrefs['theme']>>;
+  private coreLayout: ReturnType<typeof segmented<UiPrefs['coreLayout']>>;
   private language: ReturnType<typeof segmented<LanguageChoice>>;
   private soundGroup: SoundSettingsGroup;
+  private pushGroup: PushSettingsGroup;
   private demoGroup: HTMLElement;
   /** Só na página do celular (porta remota com login): sair deste aparelho. */
   private remoteGroup: HTMLElement;
@@ -151,7 +161,27 @@ export class SettingsPopover implements UiComponent {
       },
     );
     this.theme.row.append(h('span', { class: 'ui-set__hint', text: tr('Automático: Halloween em outubro e Natal de 1º de novembro a 26 de dezembro; no resto do ano, o visual original. Nenhum: sempre o original.') }));
+    this.coreLayout = segmented<UiPrefs['coreLayout']>(
+      tr('Layout do escritório'),
+      [
+        ['full', tr('Completo')],
+        ['compact', tr('Compacto')],
+        ['individual', tr('Individual')],
+      ],
+      (v) => {
+        if (v === ctx.prefs.coreLayout) return;
+        ctx.updatePrefs({ coreLayout: v });
+        // as salas de projeto mudam de coluna: o prédio é montado de novo ao carregar a página
+        location.reload();
+      },
+    );
+    this.coreLayout.row.append(
+      h('span', { class: 'ui-set__hint ui-set__hint--multiline' }, ...richHint(tr('{0}: mantém todas as áreas comuns. {1}: recepção e lounge com copa. {2}: mantém todas as áreas comuns e divide a sala de projetos em três cubículos.\nAo mudar o layout, a página será recarregada.'), [tr('Completo'), tr('Compacto'), tr('Individual')])),
+    );
     this.soundGroup = new SoundSettingsGroup(ctx, sound);
+    // Notificações com o Habblaud fechado (Web Push): a seção se esconde sozinha sem PushManager ou sem /api/push.
+    this.pushGroup = new PushSettingsGroup(ctx);
+    void this.pushGroup.load();
 
     // Nomes dos idiomas sempre na própria língua, para quem não entende o idioma atual achar o seu.
     this.language = segmented<LanguageChoice>(
@@ -205,14 +235,24 @@ export class SettingsPopover implements UiComponent {
         this.bubbles.row,
         this.liveliness.row,
         this.daylight.row,
+        this.coreLayout.row,
+        sw(
+          'powerSave',
+          tr('Economia de energia'),
+          tr('Escritório sempre a 10 quadros por segundo (5 com a janela sem foco), mesmo com gente andando, e cenário em resolução menor. Menos CPU e bateria; quem anda fica um pouco aos saltos.'),
+          flip('powerSave'),
+        ),
+        sw('carArrivals', tr('Chegada de carro'), tr('Alguns agentes chegam de carro pela rua; desligado, todos sobem pelo elevador.'), flip('carArrivals')),
       ),
       h(
         'div',
         { class: 'ui-set-group' },
         h('h3', { text: tr('Avisos') }),
         sw('browserNotifications', tr('Notificações do navegador'), tr('Avisa quando alguém precisa de você e a aba está em segundo plano.'), () => void this.toggleNotifications()),
+        sw('quotaAlerts', tr('Avisos de limite de uso'), tr('Avisa uma vez quando uma janela de 5 h ou da semana chega a 80% e a 95% (por conta, até reiniciar).'), flip('quotaAlerts')),
       ),
       this.soundGroup.el,
+      this.pushGroup.el,
       h('div', { class: 'ui-set-group' }, h('h3', { text: tr('Idioma') }), this.language.row),
       this.demoGroup,
       this.remoteGroup,
@@ -285,8 +325,10 @@ export class SettingsPopover implements UiComponent {
     this.liveliness.set(p.liveliness);
     this.daylight.set(p.daylight);
     this.theme.set(p.theme);
+    this.coreLayout.set(p.coreLayout);
     this.language.set(savedLanguage());
     this.soundGroup.render();
+    this.pushGroup.render();
     setHidden(this.demoGroup, this.ctx.store.mock || access().remote);
     setHidden(this.remoteGroup, !access().remote);
     this.about.render();

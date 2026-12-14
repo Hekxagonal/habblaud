@@ -146,8 +146,6 @@ function listNodes(items: readonly MdListItem[], from: number, depth: number, op
   return { node: el(ordered ? 'ol' : 'ul', lis, start && start !== '1' && Number(start) <= 9999 ? { start: String(Number(start)) } : undefined), next: i };
 }
 
-const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-
 /** As células de uma linha de tabela ("| a | b |"); "\|" é uma barra dentro da célula. */
 export function tableCells(line: string): string[] {
   let row = line.trim();
@@ -168,12 +166,11 @@ export function tableCells(line: string): string[] {
   return cells;
 }
 
-function tableNode(raw: string, opts: RichOptions): SafeNode {
-  const lines = raw.split('\n').filter((l) => l.trim());
-  const hasHead = lines.length > 1 && TABLE_SEP_RE.test(lines[1]) && lines[1].includes('-');
-  const row = (line: string, cell: 'th' | 'td'): SafeNode => el('tr', tableCells(line).map((c) => el(cell, inline(c, opts))));
-  const body = (hasHead ? lines.slice(2) : lines).map((l) => row(l, 'td'));
-  return el('table', [...(hasHead ? [el('thead', [row(lines[0], 'th')])] : []), ...(body.length ? [el('tbody', body)] : [])]);
+/** A tabela que o tokenizeBlocks já separou em cabeçalho e linhas (client/src/ui/markdown.ts). */
+function tableNode(table: { head: string[] | null; rows: string[][] }, opts: RichOptions): SafeNode {
+  const row = (cells: readonly string[], cell: 'th' | 'td'): SafeNode => el('tr', cells.map((c) => el(cell, inline(c, opts))));
+  const body = table.rows.map((r) => row(r, 'td'));
+  return el('table', [...(table.head ? [el('thead', [row(table.head, 'th')])] : []), ...(body.length ? [el('tbody', body)] : [])]);
 }
 
 const MAX_QUOTE_DEPTH = 6;
@@ -200,7 +197,7 @@ export function markdownToSafe(src: string, opts: RichOptions = {}, quoteDepth =
         out.push(el('blockquote', quoteDepth < MAX_QUOTE_DEPTH ? markdownToSafe(block.text, opts, quoteDepth + 1) : [text(block.text)]));
         break;
       case 'table':
-        out.push(tableNode(block.text, opts));
+        out.push(tableNode(block, opts));
         break;
       case 'rule':
         out.push(el('hr', []));

@@ -1,7 +1,7 @@
 // Área externa: grama, árvores, calçada e rua; pátio/jardim nos slots sem sala.
 import type { WallStyle } from '../../art/api';
 import { mulberry32 } from '../../../../shared/hash';
-import { BUILDING_H, COL_W, CORE_COLS, CORRIDOR_Y, EXT_EAST, EXT_NORTH, EXT_SOUTH, EXT_WEST, SOUTH_Y, TILE } from '../constants';
+import { BUILDING_H, COL_W, coreCols, CORRIDOR_Y, EXT_EAST, EXT_NORTH, EXT_SOUTH, EXT_WEST, SOUTH_Y, TILE } from '../constants';
 import { cellRect, slotAt, slotColumn, slotSide } from './geometry';
 import type { ExteriorProp, FloorPatch, TileRect, WallItemPlacement, WallSegment } from './types';
 
@@ -17,6 +17,38 @@ export interface ExteriorLayout {
   /** Linha central da rua (px), para as faixas tracejadas. */
   streetY: number;
   streetH: number;
+}
+
+export interface StreetGeometry {
+  lanes: { y: number; dir: 1 | -1 }[];
+  streetY: number;
+  streetH: number;
+  /** Faixa de entrada/saída dos carros: limites ± 40 px. */
+  x0: number;
+  x1: number;
+  /** Pé na calçada norte, 4 px acima da borda da rua. */
+  curbY: number;
+  /** x onde para o carro de quem chega (logo a leste do caminho de pedra). */
+  stopX: number;
+}
+
+export function streetGeometry(cols: number): StreetGeometry {
+  const bx = -EXT_WEST * TILE;
+  const bw = (cols * COL_W + EXT_WEST + EXT_EAST) * TILE;
+  const streetY = (BUILDING_H + 4) * TILE;
+  const streetH = 5 * TILE;
+  return {
+    lanes: [
+      { y: streetY + Math.round(streetH * 0.36), dir: 1 },
+      { y: streetY + Math.round(streetH * 0.86), dir: -1 },
+    ],
+    streetY,
+    streetH,
+    x0: bx - 40,
+    x1: bx + bw + 40,
+    curbY: streetY - 4,
+    stopX: -24,
+  };
 }
 
 /** Fechamento do corredor e pátio de um slot sem sala. */
@@ -77,7 +109,7 @@ export function layoutExterior(cols: number): ExteriorLayout {
   for (let x = 0; x < w; x += 2) {
     const col = Math.floor(x / COL_W);
     const lx = x - col * COL_W;
-    const gate = col >= CORE_COLS && (lx === 6 || lx === 8) ? slotAt(col, 'south') : undefined;
+    const gate = col >= coreCols() && (lx === 6 || lx === 8) ? slotAt(col, 'south') : undefined;
     props.push({ kind: (x / 2) % 3 === 1 ? 'flowers' : 'hedge', x: px(x) + TILE, y: px(south + 1) + 10, seed: x * 7 + 3, whenRoom: gate });
   }
   for (let x = bounds.x + 4; x < bounds.x + bounds.w; x += 10) {
@@ -93,19 +125,8 @@ export function layoutExterior(cols: number): ExteriorLayout {
   // totem com a marca na entrada principal (oeste)
   props.push({ kind: 'totem', x: px(-3) + 6, y: px(CORRIDOR_Y + 1), seed: 2 });
 
-  const streetY = px(south + 4);
-  const streetH = px(5);
-  return {
-    bounds,
-    floors,
-    props,
-    lanes: [
-      { y: streetY + Math.round(streetH * 0.36), dir: 1 },
-      { y: streetY + Math.round(streetH * 0.86), dir: -1 },
-    ],
-    streetY,
-    streetH,
-  };
+  const { lanes, streetY, streetH } = streetGeometry(cols);
+  return { bounds, floors, props, lanes, streetY, streetH };
 }
 
 /** Parede externa + jardim de um slot vazio: deck de madeira com mesas e guarda-sóis, canteiros e caminho. */

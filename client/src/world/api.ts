@@ -19,7 +19,17 @@ export interface WorldOptions {
   daylight?: DaylightMode;
   /** Tema visual: automático (segue o calendário; ver seasonalThemeFor), nenhum, Natal ou Halloween. */
   theme?: OfficeTheme;
+  /**
+   * (Opcional, aditivo) Economia de energia: o cenário é desenhado em densidade 1 e ampliado; nomes e balões continuam
+   * na densidade da tela. Bem menos CPU em telas de densidade 2–3.
+   */
+  powerSave?: boolean;
+  /** (Opcional, aditivo) Parte dos agentes principais chega de carro; false = todos pelo elevador. Padrão: true. */
+  carArrivals?: boolean;
 }
+
+/** Núcleo do prédio: completo (recepção, banheiros, copa e lounge), compacto (recepção e um lounge com copa) e individual (sala de projetos com três cubículos). */
+export type CoreLayout = 'full' | 'compact' | 'individual';
 
 /** Tema que o renderer desenha: o escritório original ('none') ou um dos sazonais. */
 export type SeasonalTheme = 'none' | 'christmas' | 'halloween';
@@ -41,7 +51,7 @@ export function seasonalThemeFor(theme: OfficeTheme | undefined, date: Date): Se
 export type DaylightMode = 'auto' | 'day' | 'night';
 
 /** Sons do ambiente que o mundo sugere (quem toca, e se toca, é a UI). */
-export type SoundCueKind = 'keys' | 'elevator' | 'pingpong' | 'table' | 'arcade';
+export type SoundCueKind = 'keys' | 'elevator' | 'pingpong' | 'table' | 'arcade' | 'car' | 'door';
 
 export interface SoundCue {
   kind: SoundCueKind;
@@ -80,6 +90,12 @@ export interface WorldApi {
    * moedinhas, amizades/rivalidades com quem está lá agora e a roda de que participa. null se não está.
    */
   social?(agentId: string): AgentSocial | null;
+  /**
+   * (Opcional, aditivo) Agentes dispensados pelo usuário (ui/dismiss.ts): o personagem sai pelo elevador, como quem
+   * encerra a sessão, e some. Com todos os agentes de uma sala dispensados, ela apaga a luz e some junto. Só muda o
+   * que esta página desenha: a sessão continua aberta e o servidor continua contando com ela.
+   */
+  setDismissed?(agentIds: readonly string[]): void;
   /** (Opcional, aditivo) Botão direito numa sala do escritório: id da sala e o ponto do clique (px da janela). */
   onRoomContextMenu?(cb: (roomId: string, at: { x: number; y: number }) => void): () => void;
   /** (Opcional, aditivo) Acontecimentos sociais (partidas e apostas) para o feed. */
@@ -91,6 +107,12 @@ export interface WorldApi {
    * snapshot do store é aplicado como carga inicial.
    */
   setPlayback?(p: WorldPlayback | null): void;
+  /**
+   * (Opcional, aditivo) Cidade dos projetos: com `root`, o escritório mostra só as salas daquele projeto (os worktrees
+   * inclusos; ver shared/projects.ts); null volta a mostrar todas. Recomeça o mundo, como setPlayback.
+   */
+  setProject?(root: string | null): void;
+  getProject?(): string | null;
   /** (Opcional, aditivo) Sons do ambiente: teclado de quem trabalha à vista, elevador, rodas. */
   onSound?(cb: (cue: SoundCue) => void): () => void;
   /**
@@ -98,6 +120,11 @@ export interface WorldApi {
    * câmera; ao voltar, a simulação avança o tempo que passou (como com a aba em segundo plano).
    */
   setSuspended?(suspended: boolean): void;
+  /**
+   * (Opcional, aditivo) Limite de quadros por segundo do desenho (0 = sem limite). Com o terminal aberto em janela o
+   * escritório continua à vista, mas a 30 qps gasta cerca de metade da CPU.
+   */
+  setFrameCap?(fps: number): void;
   destroy(): void;
 }
 
